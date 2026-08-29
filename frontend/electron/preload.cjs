@@ -8,6 +8,9 @@ contextBridge.exposeInMainWorld('jarwizz', {
   dockEnd: () => ipcRenderer.send('orb:dock-end'),
   toggleDashboard: () => ipcRenderer.send('dashboard:toggle'),
   hideDashboard: () => ipcRenderer.send('dashboard:hide'),
+  minimizeWindow: () => ipcRenderer.send('window:minimize'),
+  maximizeToggleWindow: () => ipcRenderer.send('window:maximize-toggle'),
+  closeWindow: () => ipcRenderer.send('window:close'),
   onSummonToggle: (cb) => {
     const wrapped = () => cb();
     summonListeners.set(cb, wrapped);

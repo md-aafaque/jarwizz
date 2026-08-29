@@ -13,20 +13,26 @@ export default function ChatSidebar({ activeChatId, onSelectChat, onNewChat, ref
   }, [refreshKey]);
 
   return (
-    <div className="w-64 flex flex-col border-r border-border-subtle bg-bg-panel shrink-0">
+    <div className="w-60 flex flex-col border-r border-border-subtle glass shrink-0">
       {/* Header */}
-      <div className="px-4 py-3 border-b border-border-subtle flex items-center justify-between">
-        <span className="text-xs font-mono text-text-secondary uppercase tracking-wider">Chats</span>
+      <div className="px-4 pt-4 pb-2">
         <button
           onClick={onNewChat}
-          className="text-xs text-green-primary hover:text-green-primary/80 font-mono transition-colors"
+          className="
+            w-full text-left px-3 py-2.5 rounded-lg border border-dashed border-border-subtle
+            text-xs font-mono text-text-secondary hover:text-green-primary hover:border-green-primary/40
+            transition-all duration-200
+          "
         >
-          + New
+          + New chat
         </button>
+      </div>
+      <div className="px-4 pb-1 text-[10px] font-mono uppercase tracking-wider text-text-disabled">
+        History
       </div>
 
       {/* Chat list */}
-      <div className="flex-1 overflow-y-auto">
+      <div className="flex-1 overflow-y-auto px-2 pb-2 space-y-0.5">
         {chats.length === 0 && (
           <div className="px-4 py-6 text-center text-text-disabled text-xs font-mono">
             No chats yet
@@ -36,15 +42,17 @@ export default function ChatSidebar({ activeChatId, onSelectChat, onNewChat, ref
           <button
             key={chat.id}
             onClick={() => onSelectChat(chat.id)}
-            className={`w-full text-left px-4 py-3 border-b border-border-subtle/30 transition-colors ${
+            className={`w-full text-left px-3 py-2.5 rounded-lg transition-colors duration-150 ${
               activeChatId === chat.id
-                ? 'bg-green-primary/10 border-l-2 border-l-green-primary'
-                : 'hover:bg-bg-elevated border-l-2 border-l-transparent'
+                ? 'bg-green-primary/10 ring-1 ring-green-primary/30'
+                : 'hover:bg-white/[0.04]'
             }`}
           >
-            <div className="text-sm text-text-primary truncate">{chat.title}</div>
+            <div className={`text-xs truncate ${activeChatId === chat.id ? 'text-text-primary' : 'text-text-secondary'}`}>
+              {chat.title || 'Untitled'}
+            </div>
             <div className="text-[10px] font-mono text-text-disabled mt-0.5">
-              {new Date(chat.updated_at).toLocaleDateString()}
+              {new Date(chat.updated_at).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}
             </div>
           </button>
         ))}

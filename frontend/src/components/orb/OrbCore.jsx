@@ -151,13 +151,27 @@ export default function OrbCore({ state = 'idle', mode = 'docked', dockPoint, au
     };
 
     const binValue = (i, n, t, live, spectrum, level) => {
-      if (live && spectrum) return spectrum[i] / 255;
-      const p = (i / n) * Math.PI * 2;
-      const base = 0.12 + 0.4 * level;
-      return (
-        base +
-        base * 0.8 * Math.sin(t * 6.5 + p * 3) +
-        base * 0.55 * Math.sin(t * 11.3 - p * 5 + 1.7)
+      // Mirror the spectrum around the vertical axis so the ring is
+      // symmetric: point i and its opposite-side twin read the same bins.
+      const half = n / 2;
+      const f = i <= half ? i : n - i;
+      if (live && spectrum) {
+        // Log-spaced bins spread speech energy evenly around the ring,
+        // with a gentle tilt so higher bands still peak despite being
+        // quieter in raw FFT output. Result: motion at all 360 degrees.
+        const b = Math.min(63, Math.floor(3 * Math.pow(64 / 3, f / half)));
+        let v = ((spectrum[b] ?? 0) + (spectrum[Math.min(63, b + 1)] ?? 0)) / 2 / 255;
+        v = Math.pow(v, 0.85) * (0.65 + 1.5 * (f / half));
+        return Math.min(1, v);
+      }
+      const p = (f / half) * Math.PI * 2;
+      const base = 0.1 + 0.38 * level;
+      return Math.max(
+        0,
+        (base +
+          base * 0.8 * Math.sin(t * 6.5 + p * 3) +
+          base * 0.55 * Math.sin(t * 11.3 - p * 5 + 1.7)) *
+          0.8
       );
     };
 

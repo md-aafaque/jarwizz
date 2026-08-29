@@ -28,6 +28,7 @@ export default function OrbApp() {
   const hitRef = useRef(false);
   const pressRef = useRef(null);
   const clickTimerRef = useRef(null);
+  const commandWatchRef = useRef(null);
 
   const audio = useAudioAnalyser();
   stateRef.current = state;
@@ -40,15 +41,38 @@ export default function OrbApp() {
     const connect = () => {
       const ws = new WebSocket(WS_URL);
       ws.onmessage = (e) => {
-        let event;
+        let event, data;
         try {
-          ({ event } = JSON.parse(e.data));
+          ({ event, data } = JSON.parse(e.data));
         } catch {
           return;
         }
         clearTimeout(responseTimer);
         clearTimeout(processingTimer);
         switch (event) {
+          case 'voice_state': {
+            // The voice service owns the real mic/processing lifecycle, so its
+            // state is authoritative. listening => center large; everything
+            // else => docked (active while processing/response, idle at rest).
+            const s = data.state;
+            if (s === 'listening' || s === 'woken') {
+              setSummoned(true);
+              setState('listening');
+            } else if (s === 'processing') {
+              setSummoned(false);
+              setState('processing');
+            } else if (s === 'response') {
+              setSummoned(false);
+              setState('response');
+            } else if (s === 'awaiting_approval') {
+              setSummoned(false);
+              setState('awaiting_approval');
+            } else {
+              setSummoned(false);
+              setState('idle');
+            }
+            break;
+          }
           case 'plan_created':
           case 'step_completed':
             setState('processing');
@@ -100,58 +124,15 @@ export default function OrbApp() {
   }, []);
 
   useEffect(() => {
-    audio.attach();
-  }, [audio]);
-
-  useEffect(() => {
     if (summoned) {
-      if (stateRef.current === 'idle') setState('listening');
-    } else if (stateRef.current === 'listening') {
-      setState('idle');
+      // Summon wins over every state except a pending approval gate —
+      // the hotkey must feel instant no matter what the backend is doing.
+      if (stateRef.current !== 'awaiting_approval') setState('listening');
     }
+    // When manually dismissed, leave the precise state to the WS events
+    // (voice_state / plan_created) rather than forcing idle, which would
+    // clobber an in-flight processing/response state.
   }, [summoned]);
-
-  // Voice auto-summon: sustained mic energy while idle expands the orb
-  // (wake-word stand-in until the wake word model is wired to the frontend).
-  useEffect(() => {
-    let raf = 0;
-    let lastVoice = 0;
-    let lastBusy = Date.now();
-    const VOICE_THRESHOLD = 0.14;
-    const SUSTAIN_MS = 350;
-    const DISMISS_SILENCE_MS = 6000;
-    const BUSY_COOLDOWN_MS = 2000;
-    let voiceStart = 0;
-
-    const loop = () => {
-      raf = requestAnimationFrame(loop);
-      const now = Date.now();
-      const st = stateRef.current;
-      if (st !== 'idle') {
-        lastBusy = now;
-        voiceStart = 0;
-        return;
-      }
-      if (now - lastBusy < BUSY_COOLDOWN_MS) return;
-      const { level } = audio.sample();
-      if (level > VOICE_THRESHOLD) {
-        if (!voiceStart) voiceStart = now;
-        if (now - voiceStart > SUSTAIN_MS) {
-          lastVoice = now;
-          if (!summonedRef.current) setSummoned(true);
-        }
-      } else if (
-        summonedRef.current &&
-        stateRef.current === 'listening' &&
-        lastVoice &&
-        now - lastVoice > DISMISS_SILENCE_MS
-      ) {
-        setSummoned(false);
-      }
-    };
-    raf = requestAnimationFrame(loop);
-    return () => cancelAnimationFrame(raf);
-  }, [audio]);
 
   useEffect(() => {
     const onKey = (e) => {
@@ -161,8 +142,21 @@ export default function OrbApp() {
     return () => window.removeEventListener('keydown', onKey);
   }, []);
 
+  // Geometry of the interactive orb disc right now. Hit-testing MUST use
+  // this instead of the dock point — when summoned the orb sits centered
+  // and clicks measured against the dock position silently did nothing.
+  const orbGeometry = () => {
+    if (summonedRef.current) {
+      return {
+        x: window.innerWidth / 2,
+        y: window.innerHeight / 2,
+        r: Math.min(window.innerWidth, window.innerHeight) * 0.21,
+      };
+    }
+    return { x: dockPoint.x, y: dockPoint.y, r: 52 };
+  };
+
   useEffect(() => {
-    const radius = () => (summoned ? Math.min(window.innerWidth, window.innerHeight) * 0.21 : 52);
     const onMove = (e) => {
       if (pressRef.current?.dragging) {
         pressRef.current.cx = e.clientX;
@@ -183,9 +177,10 @@ export default function OrbApp() {
         return;
       }
       if (e.buttons !== 0) return;
-      const dx = e.clientX - dockPoint.x;
-      const dy = e.clientY - dockPoint.y;
-      const inside = dx * dx + dy * dy <= radius() * radius() * 1.3;
+      const g = orbGeometry();
+      const dx = e.clientX - g.x;
+      const dy = e.clientY - g.y;
+      const inside = dx * dx + dy * dy <= g.r * g.r * 1.3;
       if (inside !== hitRef.current) {
         hitRef.current = inside;
         window.jarwizz?.setHit(inside);
@@ -194,7 +189,7 @@ export default function OrbApp() {
     };
     window.addEventListener('pointermove', onMove);
     return () => window.removeEventListener('pointermove', onMove);
-  }, [dockPoint, summoned]);
+  }, [dockPoint]);
 
   useEffect(() => {
     const onDown = (e) => {
