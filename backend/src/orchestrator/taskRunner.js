@@ -133,10 +133,16 @@ async function executeStep(step, sharedPages, conversationContext) {
       case 'app_open':
         return { channel, output: await desktop.openApp(p.target || p.app), screenshotBefore: null, screenshotAfter: null };
       case 'read_screen': {
-        // readScreen() captures internally — capturing again here would cost a
-        // second portal round-trip on Wayland for an image nothing reads.
-        const result = await desktop.readScreen(p.query || p.prompt);
-        return { channel, output: { text: result.description }, screenshotBefore: null, screenshotAfter: null };
+        try {
+          const result = await desktop.readScreen(p.query || p.prompt);
+          return { channel, output: { text: result.description }, screenshotBefore: null, screenshotAfter: null };
+        } catch (e) {
+          // Graceful fallback — don't throw "fetch failed" to the user
+          const msg = e.message && e.message.includes('fetch failed')
+            ? "I couldn't capture the screen right now (vision service busy). Try again in a moment or attach a screenshot instead."
+            : `Screen read failed: ${e.message}`;
+          return { channel, output: { text: msg }, screenshotBefore: null, screenshotAfter: null };
+        }
       }
       case 'desktop_click':
         return { channel, output: await desktop.desktopClick(p.x ?? 640, p.y ?? 360), screenshotBefore: null, screenshotAfter: null };
