@@ -1,10 +1,10 @@
 import { useState, useEffect, useRef, useCallback } from 'react';
-import ListeningOrb from './components/ListeningOrb';
 import CommandBox from './components/CommandBox';
 import ChatView from './components/ChatView';
 import ChatSidebar from './components/ChatSidebar';
 import ApprovalModal from './components/ApprovalModal';
 import LogViewer from './components/LogViewer';
+import TitleBar from './components/TitleBar';
 
 const API = '';
 const WS_URL = `ws://${window.location.host}/ws`;
@@ -16,12 +16,20 @@ export default function App() {
 
   // Chat state
   const [activeChatId, setActiveChatId] = useState(null);
+  const activeChatRef = useRef(null);
   const [chatMessages, setChatMessages] = useState({});
-  const [currentTask, setCurrentTask] = useState(null);
+  const chatMessagesRef = useRef({});
+  useEffect(() => { chatMessagesRef.current = chatMessages; }, [chatMessages]);
+  // Per-chat task history; each command produces one collapsible task card.
+  const [tasksByChat, setTasksByChat] = useState({});
   const [chatRefreshKey, setChatRefreshKey] = useState(0);
 
   const wsRef = useRef(null);
   const abortRef = useRef(null);
+  // The chat that is currently executing a plan — step events belong to it.
+  const currentRunChat = useRef(null);
+
+  useEffect(() => { activeChatRef.current = activeChatId; }, [activeChatId]);
 
   useEffect(() => {
     const onKey = (e) => {
@@ -31,24 +39,23 @@ export default function App() {
     return () => window.removeEventListener('keydown', onKey);
   }, []);
 
-  // Append an assistant message, deduping against recent assistant bubbles.
-  // The reply arrives via BOTH the WS event and the HTTP response — without
-  // this it renders twice. Time-boxed so identical consecutive answers
-  // (e.g. asking the same question twice) still show up.
-  const pushAssistantMessage = useCallback((chatId, content) => {
+  // ── Message helpers (deduped so WS + optimistic updates don't double-render) ──
+  const pushMessage = useCallback((chatId, role, content, attachments) => {
+    if (!chatId) return;
     setChatMessages(prev => {
       const existing = prev[chatId] || [];
       const now = Date.now();
-      for (let i = existing.length - 1; i >= 0 && existing[i].role === 'assistant'; i--) {
+      for (let i = existing.length - 1; i >= 0 && existing[i].role === role; i--) {
         const age = now - new Date(existing[i].created_at).getTime();
         if (age < 10000 && existing[i].content === content) return prev;
       }
       return {
         ...prev,
         [chatId]: [...existing, {
-          id: `reply-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
-          role: 'assistant',
+          id: `${role}-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+          role,
           content,
+          attachments: attachments || [],
           created_at: new Date().toISOString(),
         }],
       };
@@ -56,7 +63,46 @@ export default function App() {
     setChatRefreshKey(k => k + 1);
   }, []);
 
-  // WebSocket connection
+  const pushUserMessage = useCallback((chatId, content, attachments) =>
+    pushMessage(chatId, 'user', content, attachments), [pushMessage]);
+  const pushAssistantMessage = useCallback((chatId, content) =>
+    pushMessage(chatId, 'assistant', content), [pushMessage]);
+
+  const loadChat = useCallback(async (chatId) => {
+    if (!chatId || chatMessagesRef.current[chatId]) return;
+    try {
+      const res = await fetch(`${API}/chats/${chatId}`);
+      const chat = await res.json();
+      setChatMessages(prev => ({ ...prev, [chatId]: chat.messages || [] }));
+    } catch {}
+  }, []);
+
+  const pushTask = useCallback((chatId, task) => {
+    setTasksByChat(prev => {
+      const arr = prev[chatId] || [];
+      const last = arr[arr.length - 1];
+      // Dedupe: plan_created can fire twice quickly (StrictMode / WS reconnect) — same command within 5s
+      if (last && last.command === task.command && Date.now() - (last.createdAt || 0) < 5000) {
+        // If last is still empty/running, keep it instead of duplicating
+        if ((last.steps || []).length === 0 && last.status === 'running') return prev;
+        // Same task_id (fallback to step_id) — update, don't duplicate
+        if (last.task_id === task.task_id) return prev;
+      }
+      return { ...prev, [chatId]: [...arr, task] };
+    });
+  }, []);
+
+  const updateLastTask = useCallback((chatId, updater) => {
+    setTasksByChat(prev => {
+      const arr = prev[chatId] || [];
+      if (!arr.length) return prev;
+      const copy = arr.slice();
+      copy[copy.length - 1] = updater(copy[copy.length - 1]);
+      return { ...prev, [chatId]: copy };
+    });
+  }, []);
+
+  // ── WebSocket ──
   useEffect(() => {
     let reconnect;
     const connect = () => {
@@ -66,70 +112,70 @@ export default function App() {
       ws.onopen = () => console.log('[WS] connected');
 
       ws.onmessage = (e) => {
-        const { event, data } = JSON.parse(e.data);
+        let event, data;
+        try { ({ event, data } = JSON.parse(e.data)); } catch { return; }
 
         switch (event) {
-          case 'plan_created':
-            setOrbState('processing');
-            setCurrentTask(prev => {
-              // Dedupe: ignore if same task_id already set
-              const newId = data.plan?.task_id || data.plan?.steps?.[0]?.step_id;
-              if (prev && prev.task_id === newId) return prev;
-              return {
-                task_id: newId,
-                command: data.plan?._originalCommand || 'Task',
-                steps: [],
-                totalSteps: data.plan?.steps?.length || 0,
-                chat_id: data.chat_id,
-              };
-            });
-            break;
-
-          case 'conversational_reply': {
-            setOrbState('response');
+          case 'user_message': {
             const chatId = data.chat_id;
-            if (chatId) {
-              pushAssistantMessage(chatId, data.text);
-            }
-            setTimeout(() => setOrbState('idle'), 2000);
+            if (!chatId) break;
+            setChatRefreshKey(k => k + 1);
+            loadChat(chatId);
+            pushUserMessage(chatId, data.content, data.attachments || []);
+            // Surface the conversation the command belongs to. Switch to it when
+            // nothing is open or the current chat is empty so voice/typed commands
+            // are always visible; don't yank the user out of an active chat.
+            const activeIsEmpty = !activeChatRef.current ||
+              !(chatMessagesRef.current[activeChatRef.current] || []).length;
+            if (activeIsEmpty) setActiveChatId(chatId);
+            break;
+          }
+
+          case 'plan_created': {
+            const chatId = data.chat_id || currentRunChat.current;
+            if (!chatId) break;
+            currentRunChat.current = chatId;
+            if (!activeChatRef.current) setActiveChatId(chatId);
+            pushTask(chatId, {
+              task_id: data.plan?.task_id || data.plan?.steps?.[0]?.step_id,
+              command: data.plan?._originalCommand || 'Task',
+              steps: [],
+              totalSteps: data.plan?.steps?.length || 0,
+              status: 'running',
+              expanded: false,
+              createdAt: Date.now(),
+            });
+            setOrbState('processing');
             break;
           }
 
           case 'step_completed':
-            setOrbState('executing');
-            setCurrentTask(prev => {
-              if (!prev) return prev;
-              const existing = prev.steps || [];
-              if (existing.some(s => s.step_id === data.step_id)) return prev;
-              return { ...prev, steps: [...existing, data] };
-            });
-            break;
-
           case 'step_error':
-            setCurrentTask(prev => {
-              if (!prev) return prev;
-              const existing = prev.steps || [];
-              if (existing.some(s => s.step_id === data.step_id)) return prev;
-              return { ...prev, steps: [...existing, data] };
+          case 'step_skipped': {
+            const chatId = currentRunChat.current;
+            if (!chatId) break;
+            updateLastTask(chatId, (t) => {
+              const existing = t.steps || [];
+              if (existing.some(s => s.step_id === data.step_id)) {
+                return { ...t, steps: existing.map(s => s.step_id === data.step_id ? data : s) };
+              }
+              return { ...t, steps: [...existing, data] };
             });
+            setOrbState('executing');
             break;
+          }
 
-          case 'step_skipped':
-            setCurrentTask(prev => {
-              if (!prev) return prev;
-              const existing = prev.steps || [];
-              if (existing.some(s => s.step_id === data.step_id)) return prev;
-              return { ...prev, steps: [...existing, data] };
-            });
+          case 'conversational_reply': {
+            const chatId = data.chat_id || currentRunChat.current;
+            if (chatId) pushAssistantMessage(chatId, data.text);
+            setOrbState('response');
+            setTimeout(() => setOrbState(s => (s === 'response' ? 'idle' : s)), 2500);
             break;
+          }
 
           case 'pending_approval':
             console.log('[APPROVAL] Received:', data);
-            // Dedupe: ignore if same step_id already pending
-            setApproval(prev => {
-              if (prev && prev.step_id === data.step_id) return prev;
-              return data;
-            });
+            setApproval(prev => (prev && prev.step_id === data.step_id ? prev : data));
             setOrbState('awaiting_approval');
             break;
 
@@ -140,20 +186,30 @@ export default function App() {
 
           case 'step_rejected':
             setApproval(null);
-            // Plan continues to the next step — keep live task visible;
-            // 'plan_finished' clears it when the run ends
             setOrbState('executing');
             break;
+
+          case 'voice_state': {
+            const s = data.state;
+            if (s === 'listening') setOrbState('listening');
+            else if (s === 'processing') setOrbState('processing');
+            else if (s === 'response') setOrbState('response');
+            else if (s === 'awaiting_approval') setOrbState('awaiting_approval');
+            else setOrbState('idle');
+            break;
+          }
 
           case 'stop':
             setOrbState('idle');
             setApproval(null);
-            setCurrentTask(null);
+            if (currentRunChat.current) updateLastTask(currentRunChat.current, t => ({ ...t, status: 'done' }));
+            currentRunChat.current = null;
             break;
 
           case 'plan_finished':
             setOrbState('idle');
-            setCurrentTask(null);
+            if (currentRunChat.current) updateLastTask(currentRunChat.current, t => ({ ...t, status: 'done' }));
+            currentRunChat.current = null;
             break;
         }
       };
@@ -162,28 +218,34 @@ export default function App() {
         console.log('[WS] disconnected, reconnecting...');
         reconnect = setTimeout(connect, 3000);
       };
-
       ws.onerror = () => ws.close();
     };
 
     connect();
     return () => { clearTimeout(reconnect); wsRef.current?.close(); };
-  }, [pushAssistantMessage]);
+  }, [pushUserMessage, pushAssistantMessage, loadChat, pushTask, updateLastTask]);
+
+  // On first load, default to the voice session so spoken commands are visible
+  useEffect(() => {
+    fetch(`${API}/chats`)
+      .then(r => r.json())
+      .then(chats => {
+        const vs = (chats || []).find(c => c.title === 'Voice Session');
+        if (vs && !activeChatRef.current) {
+          setActiveChatId(vs.id);
+          loadChat(vs.id);
+        }
+      })
+      .catch(() => {});
+  }, [loadChat]);
 
   // Load chat messages when selecting a chat
   const handleSelectChat = useCallback(async (chatId) => {
     setActiveChatId(chatId);
-    setCurrentTask(null);
-    try {
-      const res = await fetch(`${API}/chats/${chatId}`);
-      const chat = await res.json();
-      setChatMessages(prev => ({ ...prev, [chatId]: chat.messages || [] }));
-    } catch (err) {
-      console.error('Failed to load chat:', err);
-    }
-  }, []);
+    setChatRefreshKey(k => k + 1);
+    loadChat(chatId);
+  }, [loadChat]);
 
-  // Create new chat
   const handleNewChat = useCallback(async () => {
     try {
       const res = await fetch(`${API}/chats`, {
@@ -200,10 +262,9 @@ export default function App() {
     }
   }, []);
 
-  // Send command in chat context
-  const handleCommand = useCallback(async (text) => {
-    // If no active chat, create one first
-    let chatId = activeChatId;
+  // Send command in chat context (typed or uploaded)
+  const handleCommand = useCallback(async (text, files = []) => {
+    let chatId = activeChatRef.current;
     if (!chatId) {
       try {
         const res = await fetch(`${API}/chats`, {
@@ -222,59 +283,56 @@ export default function App() {
       }
     }
 
-    // Add user message to UI immediately
-    setChatMessages(prev => ({
-      ...prev,
-      [chatId]: [...(prev[chatId] || []), {
-        id: `user-${Date.now()}`,
-        role: 'user',
-        content: text,
-        created_at: new Date().toISOString(),
-      }],
-    }));
+    // Upload any attachments, then include their URLs in the command
+    let attachments = [];
+    if (files.length) {
+      try {
+        const payload = await Promise.all(files.map(f => new Promise((resolve) => {
+          const r = new FileReader();
+          r.onload = () => resolve({ name: f.name, type: f.type, data: r.result.split(',')[1] });
+          r.readAsDataURL(f);
+        })));
+        const up = await fetch(`${API}/upload`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ attachments: payload }),
+        });
+        attachments = (await up.json()).attachments || [];
+      } catch (e) {
+        console.error('Upload failed', e);
+      }
+    }
+
+    // Optimistic user message (WS will dedupe if it echoes back)
+    pushUserMessage(chatId, text, attachments);
+    setOrbState('processing');
 
     const controller = new AbortController();
     abortRef.current = controller;
-
-    setOrbState('processing');
     try {
-      const res = await fetch(`${API}/chats/${chatId}/command`, {
+      await fetch(`${API}/chats/${chatId}/command`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ text }),
+        body: JSON.stringify({ text, attachments }),
         signal: controller.signal,
       });
-      const result = await res.json();
-
-      // Add assistant reply to chat (deduped — WS already delivered it)
-      if (result.reply) {
-        pushAssistantMessage(chatId, result.reply);
-        setOrbState('response');
-        setTimeout(() => setOrbState('idle'), 2000);
-        setCurrentTask(null);
-        return;
-      }
-
-      if (result.results?.some((r) => r.status === 'pending_approval')) {
-        // Waiting for approval
-      } else if (result.results?.some((r) => r.status === 'error')) {
-        setOrbState('idle');
-        setCurrentTask(null);
-      } else {
-        setTimeout(() => { setOrbState('idle'); setCurrentTask(null); }, 1500);
-      }
     } catch (err) {
-      if (err.name === 'AbortError') {
-        console.log('[CMD] Aborted by user');
-      } else {
-        console.error('Command failed:', err);
-      }
+      if (err.name !== 'AbortError') console.error('Command failed:', err);
       setOrbState('idle');
-      setCurrentTask(null);
     } finally {
       abortRef.current = null;
     }
-  }, [activeChatId, pushAssistantMessage]);
+  }, [pushUserMessage]);
+
+  const handleToggleTask = useCallback((chatId, taskId) => {
+    setTasksByChat(prev => {
+      const arr = prev[chatId] || [];
+      return {
+        ...prev,
+        [chatId]: arr.map(t => t.task_id === taskId ? { ...t, expanded: !t.expanded } : t),
+      };
+    });
+  }, []);
 
   const handleApprove = useCallback(async (stepId) => {
     await fetch(`${API}/approve/${stepId}`, { method: 'POST' });
@@ -296,10 +354,8 @@ export default function App() {
     await fetch(`${API}/stop`, { method: 'POST' });
     setOrbState('idle');
     setApproval(null);
-    setCurrentTask(null);
   }, []);
 
-  // Build the active chat object with messages
   const activeChat = activeChatId ? {
     id: activeChatId,
     messages: chatMessages[activeChatId] || [],
@@ -308,25 +364,31 @@ export default function App() {
   return (
     <>
     <div className="h-screen flex flex-col bg-bg-void text-text-primary">
-      {/* Top bar */}
-      <header className="flex items-center justify-between px-6 py-3 border-b border-border-subtle bg-bg-panel shrink-0">
-        <ListeningOrb state={orbState} />
-        <h1 className="text-lg font-semibold tracking-wide">Jarwizz</h1>
+      <TitleBar orbState={orbState}>
+        <button
+          onClick={() => setShowLog(v => !v)}
+          className={`
+            px-3 py-1.5 rounded-lg text-xs font-mono border transition-all duration-200
+            ${showLog
+              ? 'bg-green-primary/15 border-green-primary/40 text-green-primary'
+              : 'border-border-subtle text-text-secondary hover:text-green-primary hover:border-green-primary/30'}
+          `}
+        >
+          Logs
+        </button>
         <button
           onClick={handleStop}
           className="
-            px-4 py-1.5 rounded-lg text-sm font-medium
+            px-4 py-1.5 rounded-lg text-xs font-medium
             border border-red-error/40 text-red-error
             hover:bg-red-error/10 transition-all duration-200
           "
         >
           Stop
         </button>
-      </header>
+      </TitleBar>
 
-      {/* Main content */}
       <div className="flex-1 flex min-h-0">
-        {/* Chat sidebar */}
         <ChatSidebar
           activeChatId={activeChatId}
           onSelectChat={handleSelectChat}
@@ -334,12 +396,14 @@ export default function App() {
           refreshKey={chatRefreshKey}
         />
 
-        {/* Chat view */}
         <div className={`flex-1 flex flex-col min-h-0 ${showLog ? 'w-1/2' : ''}`}>
-          <ChatView chat={activeChat} currentTask={currentTask} />
+          <ChatView
+            chat={activeChat}
+            tasks={activeChatId ? (tasksByChat[activeChatId] || []) : []}
+            onToggleTask={handleToggleTask}
+          />
         </div>
 
-        {/* Log panel */}
         {showLog && (
           <div className="w-1/2 flex flex-col min-h-0 border-l border-border-subtle">
             <div className="px-4 py-2 border-b border-border-subtle shrink-0">
@@ -352,17 +416,11 @@ export default function App() {
         )}
       </div>
 
-      {/* Bottom: Command Box */}
-      <footer className="px-6 py-4 border-t border-border-subtle bg-bg-panel shrink-0">
+      <footer className="px-6 pt-3 pb-4 glass border-t border-border-subtle shrink-0">
         <CommandBox onCommand={handleCommand} />
       </footer>
 
-      {/* Approval Modal — rendered inside main div with fixed positioning */}
-      <ApprovalModal
-        approval={approval}
-        onApprove={handleApprove}
-        onReject={handleReject}
-      />
+      <ApprovalModal approval={approval} onApprove={handleApprove} onReject={handleReject} />
     </div>
     </>
   );

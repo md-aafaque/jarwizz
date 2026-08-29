@@ -27,8 +27,26 @@
 body {
   margin: 0;
   background-color: var(--color-bg-void);
+  background-image:
+    radial-gradient(ellipse 80% 60% at 50% -10%, rgba(0, 255, 102, 0.06), transparent),
+    radial-gradient(ellipse 60% 50% at 90% 110%, rgba(0, 255, 102, 0.04), transparent);
   color: var(--color-text-primary);
   font-family: 'Inter', 'Space Grotesk', system-ui, sans-serif;
+}
+
+/* Glassmorphic panel utility */
+.glass {
+  background: rgba(18, 23, 16, 0.55);
+  backdrop-filter: blur(16px) saturate(140%);
+  -webkit-backdrop-filter: blur(16px) saturate(140%);
+  border: 1px solid rgba(0, 255, 102, 0.08);
+}
+
+.glass-strong {
+  background: rgba(18, 23, 16, 0.75);
+  backdrop-filter: blur(20px) saturate(150%);
+  -webkit-backdrop-filter: blur(20px) saturate(150%);
+  border: 1px solid rgba(0, 255, 102, 0.12);
 }
 
 /* Transparent windows (orb) must not paint a background */

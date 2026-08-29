@@ -19,6 +19,8 @@ export default defineConfig({
       '/preferences': 'http://localhost:4000',
       '/memory': 'http://localhost:4000',
       '/screenshots': 'http://localhost:4000',
+      '/upload': 'http://localhost:4000',
+      '/uploads': 'http://localhost:4000',
       '/ws': {
         target: 'ws://localhost:4000',
         ws: true,

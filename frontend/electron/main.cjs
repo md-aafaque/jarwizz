@@ -146,15 +146,41 @@ ipcMain.on('orb:set-hit', (_e, hit) => {
 ipcMain.on('dashboard:toggle', () => toggleDashboard());
 ipcMain.on('dashboard:hide', () => dashboardWindow?.hide());
 
+// Single instance: a second copy silently loses the globalShortcut race
+// (the OS gives Ctrl+Shift+J to whoever registered first), making the
+// summon hotkey appear dead. Refuse to run twice instead.
+const gotLock = app.requestSingleInstanceLock();
+if (!gotLock) {
+  app.quit();
+} else {
+  app.on('second-instance', () => {
+    if (dashboardWindow?.isVisible()) {
+      dashboardWindow.focus();
+    } else {
+      toggleDashboard();
+    }
+  });
+}
+
 app.whenReady().then(() => {
   createOrbWindow();
   createDashboardWindow();
   createGatewayWindow();
 
-  globalShortcut.register('Control+Shift+J', () => {
+  const okSummon = globalShortcut.register('Control+Shift+J', () => {
     orbWindow?.webContents.send('orb:summon-toggle');
   });
-  globalShortcut.register('Control+Shift+D', () => toggleDashboard());
+  if (!okSummon) console.warn('[SHELL] Ctrl+Shift+J registration failed - another app owns it');
+  const okDash = globalShortcut.register('Control+Shift+D', () => toggleDashboard());
+  if (!okDash) console.warn('[SHELL] Ctrl+Shift+D registration failed - another app owns it');
+
+  ipcMain.on('window:minimize', () => dashboardWindow?.minimize());
+  ipcMain.on('window:maximize-toggle', () => {
+    if (!dashboardWindow) return;
+    if (dashboardWindow.isMaximized()) dashboardWindow.unmaximize();
+    else dashboardWindow.maximize();
+  });
+  ipcMain.on('window:close', () => dashboardWindow?.hide());
 });
 
 app.on('will-quit', () => globalShortcut.unregisterAll());
