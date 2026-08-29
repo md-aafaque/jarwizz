@@ -2,6 +2,8 @@ const express = require('express');
 const cors = require('cors');
 const http = require('http');
 const path = require('path');
+const fs = require('fs');
+const { randomUUID } = require('crypto');
 const { WebSocketServer } = require('ws');
 require('dotenv').config();
 
@@ -14,7 +16,27 @@ const { setPreference, getPreference, getAllPreferences, deletePreference, getRe
 
 const app = express();
 app.use(cors());
-app.use(express.json());
+app.use(express.json({ limit: '25mb' }));
+
+// Pull human-readable text out of a step result's output so we can echo the
+// real outcome into the chat/TTS instead of a robotic summary
+function extractStepText(r) {
+  const o = r && r.output;
+  if (!o) return null;
+  if (typeof o === 'string') return o;
+  if (o.text) return o.text;
+  if (o.content) return o.content;
+  if (Array.isArray(o.emails)) return o.emails.slice(0, 5).map(e => `• ${e.subject || '(no subject)'} — ${e.from || ''}`).join('\n');
+  return null;
+}
+function buildReply(_reply, results) {
+  if (_reply) return _reply;
+  const ans = (results || []).find(r => r.action_type === 'answer_question' && r.output?.text);
+  if (ans) return ans.output.text;
+  const hasOutput = (results || []).some(r => r.status === 'completed' && extractStepText(r));
+  if (hasOutput) return "Done — I've put the details in the chat.";
+  return null;
+}
 
 const PORT = process.env.PORT || 4000;
 const server = http.createServer(app);
@@ -26,10 +48,17 @@ let lastPendingApproval = null;
 
 wss.on('connection', (ws) => {
   clients.add(ws);
-  // Send any pending approval to newly connected client (catches missed events)
   if (lastPendingApproval) {
     ws.send(JSON.stringify({ event: 'pending_approval', data: lastPendingApproval }));
   }
+  ws.on('message', (raw) => {
+    try {
+      const msg = JSON.parse(raw.toString());
+      if (msg.event === 'voice_state' || msg.event === 'user_message') {
+        broadcast(msg.event, msg.data || {});
+      }
+    } catch {}
+  });
   ws.on('close', () => clients.delete(ws));
 });
 
@@ -49,6 +78,25 @@ app.get('/health', (req, res) => {
   res.json({ status: 'ok', service: 'jarwizz-backend', gmail: isMockMode() ? 'mock' : 'connected' });
 });
 
+const UPLOAD_DIR = path.join(__dirname, '..', 'uploads');
+fs.mkdirSync(UPLOAD_DIR, { recursive: true });
+app.post('/upload', (req, res) => {
+  const attachments = Array.isArray(req.body.attachments) ? req.body.attachments : [];
+  const saved = [];
+  for (const att of attachments) {
+    if (!att || !att.data) continue;
+    try {
+      const buf = Buffer.from(att.data, 'base64');
+      const ext = (att.name?.split('.').pop() || 'bin').slice(0, 8);
+      const fname = `${Date.now()}-${randomUUID().slice(0, 8)}.${ext}`;
+      fs.writeFileSync(path.join(UPLOAD_DIR, fname), buf);
+      saved.push({ name: att.name || fname, type: att.type || 'application/octet-stream', url: `/uploads/${fname}` });
+    } catch (e) { console.error('[UPLOAD] failed', e.message); }
+  }
+  res.json({ attachments: saved });
+});
+app.use('/uploads', express.static(UPLOAD_DIR));
+
 app.post('/command', async (req, res) => {
   const { text } = req.body;
 
@@ -58,30 +106,16 @@ app.post('/command', async (req, res) => {
 
   try {
     console.log(`[COMMAND] "${text}"`);
+    broadcast('user_message', { chat_id: null, content: text, attachments: [] });
     const plan = await generatePlan(text);
     console.log(`[PLAN] ${plan.steps.length} step(s):`);
-    plan.steps.forEach((s, i) => {
-      console.log(`  ${i + 1}. [${s.tier}] ${s.description}`);
-    });
+    plan.steps.forEach((s, i) => { console.log(`  ${i + 1}. [${s.tier}] ${s.description}`); });
 
     broadcast('plan_created', { plan });
-
-    // Execute plan (may pause for approval on irreversible steps)
     plan._originalCommand = text;
     const { task_id, results, _reply } = await runPlan(plan, broadcast);
-
-    // Extract reply: either from conversational path or from LLM answer_question results
-    let reply = _reply || null;
-    if (!reply && results?.length) {
-      const llmResult = results.find(r => r.action_type === 'answer_question' && r.output?.text);
-      if (llmResult) reply = llmResult.output.text;
-    }
-
-    // Broadcast conversational reply for real-time display
-    if (reply) {
-      broadcast('conversational_reply', { text: reply, command: text });
-    }
-
+    let reply = buildReply(_reply, results);
+    if (reply) broadcast('conversational_reply', { text: reply, command: text });
     res.json({ task_id, plan, results, reply });
   } catch (err) {
     console.error('[ERROR]', err.message);
@@ -228,7 +262,7 @@ app.delete('/chats/:id', (req, res) => {
   res.json({ status: 'deleted' });
 });
 
-// Chat-aware command endpoint — injects conversation history
+// Chat-aware command endpoint — injects conversation history + attachments
 app.post('/chats/:id/command', async (req, res) => {
   const { text } = req.body;
   const chatId = req.params.id;
@@ -240,49 +274,51 @@ app.post('/chats/:id/command', async (req, res) => {
   const chat = getChat(chatId);
   if (!chat) return res.status(404).json({ error: 'Chat not found' });
 
-  // Save user message
-  addMessage(chatId, 'user', text);
+  const attachments = Array.isArray(req.body.attachments) ? req.body.attachments : [];
+  addMessage(chatId, 'user', text, attachments.length ? { attachments } : null);
 
-  // Auto-title from first user message
   if (chat.messages.length === 0) {
     const shortTitle = text.length > 40 ? text.substring(0, 40) + '...' : text;
     renameChat(chatId, shortTitle);
   }
 
+  broadcast('user_message', { chat_id: chatId, content: text, attachments });
+
   try {
     console.log(`[CHAT:${chatId}] "${text}"`);
-
-    // Get conversation history for context
     const history = getRecentMessages(chatId, 20);
-    const conversationContext = history
+    let conversationContext = history
       .filter(m => m.role !== 'system')
       .map(m => `${m.role === 'user' ? 'User' : 'Jarwizz'}: ${m.content}`)
       .join('\n');
+    if (attachments.length) {
+      const attNote = attachments.map(a => `- ${a.name} (${a.type}) at ${a.url}`).join('\n');
+      conversationContext += `\n\nThe user attached these files:\n${attNote}\nIf an image was attached and the command relates to it, describe or use it.`;
+    }
 
     const plan = await generatePlan(text, '', conversationContext);
     console.log(`[PLAN] ${plan.steps.length} step(s):`);
-    plan.steps.forEach((s, i) => {
-      console.log(`  ${i + 1}. [${s.tier}] ${s.description}`);
-    });
+    plan.steps.forEach((s, i) => { console.log(`  ${i + 1}. [${s.tier}] ${s.description}`); });
 
-    // Pass conversation context through to LLM channel
     plan._conversationContext = conversationContext;
+    if (attachments.length) plan._attachments = attachments;
 
     broadcast('plan_created', { plan, chat_id: chatId });
 
     plan._originalCommand = text;
     const { task_id, results, _reply } = await runPlan(plan, broadcast);
 
-    // Extract reply: either from conversational path or from LLM answer_question results
-    let reply = _reply || null;
-    if (!reply && results?.length) {
-      const llmResult = results.find(r => r.action_type === 'answer_question' && r.output?.text);
-      if (llmResult) reply = llmResult.output.text;
-    }
-
+    let reply = buildReply(_reply, results);
     if (reply) {
       addMessage(chatId, 'assistant', reply, { task_id, results: results?.map(r => ({ action_type: r.action_type, status: r.status })) });
       broadcast('conversational_reply', { text: reply, command: text, chat_id: chatId });
+    } else {
+      const detail = (results || []).map(extractStepText).filter(Boolean).sort((a,b)=>b.length-a.length)[0];
+      if (detail) {
+        addMessage(chatId, 'assistant', detail, { task_id });
+        broadcast('conversational_reply', { text: detail, command: text, chat_id: chatId });
+        reply = detail;
+      }
     }
 
     res.json({ task_id, plan, results, reply, chat_id: chatId });
