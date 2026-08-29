@@ -21,18 +21,33 @@ param(
 
 $ErrorActionPreference = 'Stop'
 
-# ---- Config (override via env if needed) ----
-$LlamaExe = $env:LLAMA_SERVER_EXE
-if (-not $LlamaExe) {
-  # Prebuilt Vulkan llama.cpp used during development
-  $LlamaExe = 'C:\Users\aafaq\AppData\Local\Temp\opencode\llama-b10612-vulkan\llama-server.exe'
-}
 $RepoRoot   = Split-Path -Parent $PSScriptRoot
 $BackendDir = (Resolve-Path (Join-Path $RepoRoot 'backend')).Path
 $VoiceDir   = (Resolve-Path (Join-Path $RepoRoot 'voice-service')).Path
 $FrontendDir = (Resolve-Path (Join-Path $RepoRoot 'frontend')).Path
 $RunDir     = Join-Path $RepoRoot '.run'
 New-Item -ItemType Directory -Force -Path $RunDir | Out-Null
+
+# ---- Config (override via env if needed) ----
+$LlamaExe = $env:LLAMA_SERVER_EXE
+if (-not $LlamaExe) {
+  # Persistent Vulkan build (Temp copy is fragile) — falls back to Temp if needed
+  $persist = 'C:\tools\llama-b10612-vulkan\llama-server.exe'
+  $tmp     = 'C:\Users\aafaq\AppData\Local\Temp\opencode\llama-b10612-vulkan\llama-server.exe'
+  if (Test-Path $persist) { $LlamaExe = $persist }
+  elseif (Test-Path $tmp) { $LlamaExe = $tmp }
+  else { $LlamaExe = $persist }
+}
+# Args: prefer LLAMACPP_ARGS env / backend\.env; default = full GPU offload
+# (validated on RX 5500M 4GB: all 36 layers + mmproj fit at ctx 2048).
+$LlamaArgsStr = $env:LLAMACPP_ARGS
+if (-not $LlamaArgsStr -and (Test-Path (Join-Path $BackendDir '.env'))) {
+  $envLine = Select-String -Path (Join-Path $BackendDir '.env') -Pattern '^LLAMACPP_ARGS=(.+)$' -ErrorAction SilentlyContinue
+  if ($envLine) { $LlamaArgsStr = $envLine.Matches[0].Groups[1].Value.Trim() }
+}
+if (-not $LlamaArgsStr) {
+  $LlamaArgsStr = '--hf-repo Qwen/Qwen3-VL-4B-Instruct-GGUF:Q4_K_M --mmproj C:\Users\aafaq\.cache\huggingface\hub\models--Qwen--Qwen3-VL-4B-Instruct-GGUF\snapshots\1cd86afb9a95c410a6038ab3b40d8b578c892266\mmproj-Qwen3VL-4B-Instruct-F16.gguf --ctx-size 2048 --gpu-layers 36 --device Vulkan1'
+}
 
 function Wait-ForUrl($url, $timeoutSec = 120) {
   $deadline = (Get-Date).AddSeconds($timeoutSec)
@@ -62,10 +77,10 @@ if (Wait-ForUrl 'http://127.0.0.1:8080/health' 2) {
     Write-Error ('llama-server.exe not found at ' + $LlamaExe + ' (set $env:LLAMA_SERVER_EXE)')
     exit 1
   }
+  # host/port are launcher-managed; everything else comes from $LlamaArgsStr
   $llamaArgs = @(
-    '--hf-repo', 'Qwen/Qwen3-VL-4B-Instruct-GGUF:Q4_K_M',
-    '--ctx-size', '2048', '--host', '127.0.0.1', '--port', '8080',
-    '--gpu-layers', '5', '--device', 'Vulkan1'
+    ($LlamaArgsStr -split ' ' | Where-Object { $_ }) +
+    @('--host', '127.0.0.1', '--port', '8080')
   )
   $llamaOut = Join-Path $RunDir 'llama-server.log'
   $llamaErr = Join-Path $RunDir 'llama-server.err.log'

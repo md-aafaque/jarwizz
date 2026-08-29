@@ -18,6 +18,14 @@ import numpy as np
 import sounddevice as sd
 import websocket  # websocket-client
 
+# Windows console is cp1252 by default and chokes on emoji (e.g. 😊) from LLM replies.
+# Force UTF-8 so print/speak never crashes the voice loop.
+try:
+    sys.stdout.reconfigure(encoding='utf-8', errors='replace')
+    sys.stderr.reconfigure(encoding='utf-8', errors='replace')
+except Exception:
+    pass
+
 # ── Push-to-talk hotkey (Ctrl+Shift hold) ──
 # hotkey.start() picks evdev on Linux (works under Wayland, where pynput's X11
 # hooks never see key events) and pynput elsewhere.
@@ -39,6 +47,24 @@ sys.path.insert(0, TTS_DIR)
 BACKEND_URL = os.environ.get("BACKEND_URL", "http://localhost:4000")
 BACKEND_WS = os.environ.get("BACKEND_WS", "ws://localhost:4000/ws")
 SAMPLE_RATE = 16000
+
+# Live speaking rate (Piper length_scale). Lower = faster. Adjustable at runtime
+# when the user asks to speak faster / slower.
+current_speed = float(os.environ.get("JARWIZZ_SPEED", "0.9"))
+
+
+def detect_speed_intent(text):
+    """If the user is asking to change speaking speed, return a new length_scale.
+    Otherwise return None. We handle this locally so the assistant can actually
+    change its voice instead of just talking about it."""
+    t = text.lower()
+    if "speak" not in t and "speed" not in t and "faster" not in t and "slower" not in t:
+        return None
+    if "faster" in t or "speed up" in t or "quicker" in t:
+        return max(0.5, round(current_speed * 0.8, 2))
+    if "slower" in t or "slow down" in t:
+        return min(1.6, round(current_speed * 1.25, 2))
+    return None
 CHUNK_SIZE = 1280  # 80ms
 WAKE_THRESHOLD = 0.3
 SILENCE_THRESHOLD = 0.01
@@ -84,19 +110,64 @@ def on_state_change(old, new):
 state_listeners.append(on_state_change)
 
 
+# ── Broadcast state to the backend (relayed to the orb + dashboard) ──
+# The voice service owns the real mic/processing lifecycle, so it is the
+# source of truth for the orb's appearance. We send every state change over
+# WS; the backend re-broadcasts it to all connected clients.
+_vs_lock = threading.Lock()
+_vs_ws = None
+
+
+def send_voice_state(state):
+    global _vs_ws
+    try:
+        if _vs_ws is None:
+            _vs_ws = websocket.create_connection(BACKEND_WS, timeout=3)
+        with _vs_lock:
+            _vs_ws.send(json.dumps({"event": "voice_state", "data": {"state": state}}))
+    except Exception as e:
+        # Don't let a dropped socket break the voice loop; retry next time.
+        _vs_ws = None
+
+
+_STATE_TO_ORB = {
+    STATE_IDLE: "idle",
+    STATE_WOKEN: "listening",
+    STATE_PROCESSING: "processing",
+    STATE_AWAITING_APPROVAL: "awaiting_approval",
+    STATE_EXECUTING: "executing",
+    STATE_RESPONSE: "response",
+}
+
+
+def _broadcast_state(_old, new):
+    send_voice_state(_STATE_TO_ORB.get(new, "idle"))
+
+
+state_listeners.append(_broadcast_state)
+
+
 # ── TTS via Piper ──
 
-def speak(text):
-    """Speak text using Piper TTS."""
+def speak(text, speed=None):
+    """Speak text using Piper TTS. `speed` overrides the global length_scale."""
     set_state(STATE_RESPONSE)
-    print(f"  [TTS] {text}")  # mirror the spoken reply to the terminal (cheap, no speed cost)
+    # Sanitize for Windows console and for Piper (strip emoji that Piper can't phonemize)
+    safe = text.encode('utf-8', errors='replace').decode('utf-8', errors='replace')
+    # Remove emoji/surrogates for TTS — Piper is English phonemes only
+    try:
+        safe_tts = safe.encode('ascii', errors='ignore').decode()
+        if not safe_tts.strip():
+            safe_tts = safe
+    except Exception:
+        safe_tts = safe
+    print(f"  [TTS] {safe}")  # safe for UTF-8 console
     try:
         from speak import speak_piper
-        speak_piper(text)
+        speak_piper(safe_tts, speed=speed)
     except Exception as e:
         print(f"  [TTS] Error: {e}")
-        # Fallback: just print
-        print(f"  [TTS] (spoken): {text}")
+        print(f"  [TTS] (spoken): {safe}")
 
 
 # ── STT via faster-whisper ──
@@ -425,6 +496,53 @@ def ws_listener():
 
 # ── Main loop ──
 
+def start_dictation_server(port=8100):
+    """Serve POST /stt with a 16 kHz mono float32 PCM body -> {text, confidence}.
+    Lets the Electron dashboard do voice dictation through the same local
+    whisper model (Chromium's SpeechRecognition has no Google key in Electron)."""
+    import http.server
+
+    class Handler(http.server.BaseHTTPRequestHandler):
+        def _cors(self):
+            self.send_header("Access-Control-Allow-Origin", "*")
+            self.send_header("Access-Control-Allow-Methods", "POST, OPTIONS")
+            self.send_header("Access-Control-Allow-Headers", "Content-Type")
+
+        def do_OPTIONS(self):
+            self.send_response(204)
+            self._cors()
+            self.end_headers()
+
+        def do_POST(self):
+            if self.path != "/stt":
+                self.send_response(404)
+                self._cors()
+                self.end_headers()
+                return
+            length = int(self.headers.get("Content-Length", 0))
+            raw = self.rfile.read(length)
+            try:
+                audio = np.frombuffer(raw, dtype=np.float32)
+                text, conf = transcribe(audio)
+                body = json.dumps({"text": text, "confidence": round(float(conf), 2)}).encode()
+                self.send_response(200)
+            except Exception as e:
+                body = json.dumps({"error": str(e)}).encode()
+                self.send_response(500)
+            self._cors()
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+        def log_message(self, fmt, *args):
+            print(f"  [DICTATE] {fmt % args}")
+
+    server = http.server.ThreadingHTTPServer(("127.0.0.1", port), Handler)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    print(f"[VOICE] Dictation endpoint: http://127.0.0.1:{port}/stt")
+
+
 def main():
     parser = argparse.ArgumentParser(description="Jarwizz Voice Service")
     parser.add_argument("--wake", action="store_true", help="Enable wake-word detection (off by default in v1; train a custom model first)")
@@ -441,8 +559,17 @@ def main():
         print(f"[TEXT] Result: {json.dumps(result, indent=2)[:500]}")
         if "error" not in result:
             steps = result.get("results", [])
-            step_summaries = [f"[{s.get('status')}] {s.get('description', s.get('action_type'))}" for s in steps]
-            speak(f"Done. {'; '.join(step_summaries)}")
+            reply_text = result.get("reply")
+            if reply_text:
+                speak(reply_text)
+            else:
+                answer_text = None
+                for s in steps:
+                    ot = (s.get("output") or {}).get("text")
+                    if ot and s.get("action_type") in ("answer_question", "summarize", "llm"):
+                        answer_text = ot
+                        break
+                speak(answer_text or "Done.")
         else:
             speak(f"Error: {result['error']}")
         return
@@ -473,6 +600,10 @@ def main():
 
     if not hotkey_mode and not args.wake:
         print(f"[VOICE] Direct-listen mode (v1). Speak a command any time.")
+    try:
+        start_dictation_server()
+    except Exception as e:
+        print(f"[VOICE] Dictation endpoint unavailable: {e}")
     set_state(STATE_IDLE)
 
     # Audio stream
@@ -480,6 +611,80 @@ def main():
 
     def audio_callback(indata, frames, time_info, status):
         audio_q.put(indata.copy().flatten())
+
+    def handle_audio(audio_np, args):
+        global current_speed
+        try:
+            if len(audio_np) < SAMPLE_RATE * 0.3:
+                print("  [VOICE] Too short, ignoring.")
+                return
+
+            # Transcribe ONCE — reused for stop-phrase check AND the command
+            # (previously every clip was transcribed twice, a big slowdown)
+            set_state(STATE_PROCESSING)
+            text, conf = transcribe(audio_np)
+            print(f"  [STT] '{text}' (confidence: {conf:.2f})")
+
+            if not text:
+                speak("I didn't hear anything. Try again.")
+                return
+
+            # Check for stop phrase using the same transcript
+            if args.test_stop or is_stop_phrase(text):
+                print("  [VOICE] Stop phrase detected!")
+                send_stop()
+                speak("Stopped.")
+                return
+
+            if conf < LOW_CONFIDENCE_THRESHOLD:
+                handle_low_confidence(text, conf)
+
+            # Live speed change — handled locally, not sent to the planner.
+            new_speed = detect_speed_intent(text)
+            if new_speed is not None:
+                current_speed = new_speed
+                speak(f"Sure, I'll speak a bit {'faster' if new_speed < 0.9 else 'slower'} now.", speed=current_speed)
+                return
+
+            # Send to backend
+            print(f"  [CMD] Sending to backend: '{text}'")
+            result = send_command(text)
+
+            if "error" in result:
+                speak(f"Error: {result['error']}")
+                return
+
+            # Speak the backend's conversational reply when present. The backend
+            # already returns a clean, natural line (an answer, or a short
+            # "details in the chat" acknowledgement) so we never narrate steps.
+            steps = result.get("results", [])
+            reply_text = result.get("reply")
+            if reply_text:
+                speak(reply_text)
+            else:
+                answer_text = None
+                for s in steps:
+                    ot = (s.get("output") or {}).get("text")
+                    if ot and s.get("action_type") in ("answer_question", "summarize", "llm"):
+                        answer_text = ot
+                        break
+                if answer_text:
+                    speak(answer_text)
+                else:
+                    errors = sum(1 for s in steps if s.get("status") == "error")
+                    # Pure actions (open/type/scroll) — keep it human, no counts.
+                    if errors:
+                        speak("One of the steps hit a snag, but I finished the rest.")
+                    else:
+                        speak("Done.")
+
+            set_state(STATE_RESPONSE)
+        except Exception as exc:
+            print(f"  [ERROR] command handling failed, continuing loop: {exc}")
+            traceback.print_exc()
+        finally:
+            set_state(STATE_RESPONSE)
+            time.sleep(0.5)
 
     with sd.InputStream(
         samplerate=SAMPLE_RATE,
@@ -516,80 +721,13 @@ def main():
                 set_state(STATE_IDLE)
                 print("\n[VOICE] Press & HOLD Ctrl+Shift to talk...")
                 hotkey_event.wait()
+                set_state(STATE_WOKEN)  # broadcast 'listening' so the orb centers
                 audio_np = record_while_held(audio_q, hotkey_event)
             else:
                 print("\n[VOICE] Listening for command (continuous)...")
                 audio_np = record_command(audio_q)
 
-            if len(audio_np) < SAMPLE_RATE * 0.5:
-                print("  [VOICE] Too short, ignoring.")
-                continue
-
-            # Transcribe ONCE — reused for stop-phrase check AND the command
-            # (previously every clip was transcribed twice, a big slowdown)
-            set_state(STATE_PROCESSING)
-            text, conf = transcribe(audio_np)
-            print(f"  [STT] '{text}' (confidence: {conf:.2f})")
-
-            if not text:
-                speak("I didn't hear anything. Try again.")
-                continue
-
-            # Check for stop phrase using the same transcript
-            if args.test_stop or is_stop_phrase(text):
-                print("  [VOICE] Stop phrase detected!")
-                send_stop()
-                speak("Stopped.")
-                continue
-
-            if conf < LOW_CONFIDENCE_THRESHOLD:
-                handle_low_confidence(text, conf)
-
-            # Send to backend
-            print(f"  [CMD] Sending to backend: '{text}'")
-            result = send_command(text)
-
-            if "error" in result:
-                speak(f"Error: {result['error']}")
-                continue
-
-            # Summarize results
-            steps = result.get("results", [])
-
-            # Speak the backend's conversational reply when present (covers
-            # greetings, Q&A, and 0-step plans that previously produced the
-            # nonsensical "All 0 steps completed successfully").
-            reply_text = result.get("reply")
-            if reply_text:
-                speak(reply_text)
-            else:
-                answer_text = None
-                for s in steps:
-                    ot = (s.get("output") or {}).get("text")
-                    if ot and s.get("action_type") in ("answer_question", "summarize", "llm"):
-                        answer_text = ot
-                        break
-                if answer_text:
-                    speak(answer_text)
-                else:
-                    completed = sum(1 for s in steps if s.get("status") == "completed")
-                    errors = sum(1 for s in steps if s.get("status") == "error")
-                    total = len(steps)
-
-                    if not total:
-                        speak("Done.")
-                    elif errors:
-                        speak(f"Done with {completed} of {total} steps, but there were {errors} errors.")
-                    elif completed == total:
-                        if total == 1:
-                            speak(f"Done: {steps[0].get('description', 'step complete')}.")
-                        else:
-                            speak(f"All {total} steps completed successfully.")
-                    else:
-                        speak(f"Completed {completed} of {total} steps.")
-
-            set_state(STATE_RESPONSE)
-            time.sleep(0.5)
+            handle_audio(audio_np, args)
 
 
 if __name__ == "__main__":
