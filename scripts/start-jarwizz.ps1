@@ -117,15 +117,19 @@ Write-Host ('[LAUNCH] Backend up. gmail=' + $health.gmail) -ForegroundColor Gree
 
 # ---- 3. Voice (optional) ----
 if ($Voice) {
-  Write-Host '[LAUNCH] Starting voice service...' -ForegroundColor Cyan
+  Write-Host '[LAUNCH] Starting voice service (Jarvis voice + hey_jarvis wakeword)...' -ForegroundColor Cyan
   $venvPy = Join-Path $VoiceDir 'venv' | Join-Path -ChildPath 'Scripts' | Join-Path -ChildPath 'python.exe'
   if (Test-Path $venvPy) {
     $vOut = Join-Path $RunDir 'voice.log'
     $vErr = Join-Path $RunDir 'voice.err.log'
+    # Jarvis voice + wakeword are now default; --wake enables hey_jarvis without training
+    $env:JARWIZZ_VOICE = 'en_GB-jarvis-medium.onnx'
+    $env:JARWIZZ_SPEED = '0.72'
+    $voiceArgs = @('-u', 'main.py', '--wake')
     # python -u: unbuffered stdout so the log file updates live
-    Start-Process -FilePath $venvPy -ArgumentList '-u', 'main.py' -WorkingDirectory $VoiceDir `
+    Start-Process -FilePath $venvPy -ArgumentList $voiceArgs -WorkingDirectory $VoiceDir `
       -WindowStyle Hidden -RedirectStandardOutput $vOut -RedirectStandardError $vErr
-    Write-Host '[LAUNCH] Voice service started (log: .run\voice.log). Hold Ctrl+Shift to talk.' -ForegroundColor Green
+    Write-Host '[LAUNCH] Voice service started (log: .run\voice.log). Say "hey Jarvis" or hold Ctrl+Shift to talk. Voice: Jarvis (en_GB-jarvis-medium, 0.72x).' -ForegroundColor Green
   } else {
     Write-Warning ('Voice venv not found at ' + $venvPy + ' - skipping voice launch.')
   }

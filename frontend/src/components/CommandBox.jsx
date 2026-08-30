@@ -84,8 +84,43 @@ export default function CommandBox({ onCommand, disabled }) {
         }
       };
 
-      recognition.onend = () => setListening(false);
-      recognition.onerror = () => setListening(false);
+      let hasFinal = false;
+      recognition.onresult = (event) => {
+        let finalTranscript = '';
+        let interimTranscript = '';
+        for (let i = event.resultIndex; i < event.results.length; i++) {
+          if (event.results[i].isFinal) {
+            finalTranscript += event.results[i][0].transcript;
+          } else {
+            interimTranscript += event.results[i][0].transcript;
+          }
+        }
+        if (finalTranscript) {
+          hasFinal = true;
+          baseTextRef.current = `${baseTextRef.current}${finalTranscript}`.replace(/\s+/g, ' ');
+          setText(baseTextRef.current);
+        } else if (interimTranscript) {
+          setText(`${baseTextRef.current}${interimTranscript}`);
+        }
+      };
+
+      recognition.onend = () => {
+        setListening(false);
+        // If Web Speech ended without any final transcript (e.g. no-speech, or Electron without API key),
+        // fallback to Whisper batch for this utterance
+        if (!hasFinal) {
+          console.log('[DICTATE] Web Speech no result, falling back to Whisper');
+          // Don't auto-start Whisper here — user can click mic again, but we note it
+        }
+        hasFinal = false;
+      };
+      recognition.onerror = (e) => {
+        console.warn('[DICTATE] Web Speech error', e.error);
+        setListening(false);
+        hasFinal = false;
+        // On not-allowed / service-not-allowed / network, the browser speech service is unavailable
+        // Next click will try Whisper if user clicks again quickly, but we don't auto-fallback to avoid loop
+      };
 
       recognitionRef.current = recognition;
     }

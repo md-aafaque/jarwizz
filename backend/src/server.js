@@ -304,6 +304,22 @@ app.post('/chats/:id/command', async (req, res) => {
       conversationContext += `\n\nThe user attached these files:\n${attNote}\nIf an image was attached and the command relates to it, describe or use it.`;
     }
 
+    // Direct memory recall for "list previous prompts" — don't waste LLM, just return history
+    const lowerText = text.toLowerCase();
+    if ((lowerText.includes('list') && lowerText.includes('prompt')) || lowerText.includes('previous prompts') || lowerText.includes('what did i say'))) {
+      const userPrompts = history.filter(m => m.role === 'user').map(m => m.content);
+      const reply = userPrompts.length
+        ? `Here are your previous prompts in this session:\n${userPrompts.map((p,i) => `${i+1}. ${p}`).join('\n')}`
+        : 'No previous prompts yet in this session.';
+      const fakePlan = { steps: [{ step_id: `list-${Date.now()}`, description: 'List previous prompts', action_type: 'answer_question', payload: { query: text }, tier: 'read-only' }], _originalCommand: text };
+      addMessage(chatId, 'assistant', reply, { task_id: fakePlan.steps[0].step_id });
+      broadcast('plan_created', { plan: fakePlan, chat_id: chatId });
+      broadcast('step_completed', { step_id: fakePlan.steps[0].step_id, task_id: fakePlan.steps[0].step_id, status: 'completed', chat_id: chatId, description: fakePlan.steps[0].description });
+      broadcast('conversational_reply', { text: reply, command: text, chat_id: chatId });
+      broadcast('plan_finished', { task_id: fakePlan.steps[0].step_id, total: 1, chat_id: chatId });
+      return res.json({ task_id: fakePlan.steps[0].step_id, plan: fakePlan, results: [{ status: 'completed', output: { text: reply } }], reply, chat_id: chatId });
+    }
+
     const plan = await generatePlan(text, '', conversationContext, attachments);
     console.log(`[PLAN] ${plan.steps.length} step(s):`);
     plan.steps.forEach((s, i) => { console.log(`  ${i + 1}. [${s.tier}] ${s.description}`); });
