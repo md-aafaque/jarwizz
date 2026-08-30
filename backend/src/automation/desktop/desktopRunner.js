@@ -29,9 +29,10 @@ function getDescribeScreen() {
 
 // ── Screenshot ──────────────────────────────────────────────────────────────
 
-/** Capture the full virtual screen to a PNG Buffer via .NET CopyFromScreen. */
+/** Capture the full virtual screen to a PNG Buffer via .NET CopyFromScreen (async, non-blocking). */
 function screenshotWindows() {
-  const script = `
+  return new Promise((resolve, reject) => {
+    const script = `
 Add-Type -AssemblyName System.Windows.Forms
 Add-Type -AssemblyName System.Drawing
 $b = [System.Windows.Forms.SystemInformation]::VirtualScreen
@@ -43,9 +44,22 @@ $bmp.Save($ms, [System.Drawing.Imaging.ImageFormat]::Png)
 $g.Dispose(); $bmp.Dispose()
 [Convert]::ToBase64String($ms.ToArray())
 `;
-  const b64 = execSync('powershell -NoProfile -NonInteractive -Command -', { input: script, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 }).trim();
-  const line = b64.split('\n').filter(l => l.trim()).pop();
-  return Buffer.from(line, 'base64');
+    const child = spawn('powershell', ['-NoProfile', '-NonInteractive', '-Command', '-'], { stdio: ['pipe', 'pipe', 'pipe'] });
+    let out = '';
+    let err = '';
+    child.stdout.on('data', d => out += d.toString());
+    child.stderr.on('data', d => err += d.toString());
+    child.on('error', reject);
+    child.on('close', code => {
+      if (code !== 0) return reject(new Error(`screenshot failed: ${err.trim()}`));
+      const line = out.split('\n').filter(l => l.trim()).pop();
+      if (!line) return reject(new Error('screenshot: empty output'));
+      try { resolve(Buffer.from(line.trim(), 'base64')); } catch (e) { reject(e); }
+    });
+    child.stdin.write(script);
+    child.stdin.end();
+    setTimeout(() => { try { child.kill(); } catch {} ; reject(new Error('screenshot timeout')); }, 10000);
+  });
 }
 
 /**
