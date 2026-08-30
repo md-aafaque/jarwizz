@@ -400,7 +400,7 @@ async function generatePlan(commandText, memoryContext = '', conversationContext
 
   let content0;
   try {
-    content0 = await callLlamaCpp(messages, { temperature: 0.2 });
+    content0 = await callLlamaCpp(messages, { temperature: 0.2, max_tokens: 512 });
   } catch (e) {
     console.warn('[LLM] planning fetch failed, using fallback:', e.message);
     // Fallback: treat as simple chat, don't try to plan tool calls
@@ -450,7 +450,7 @@ async function generatePlan(commandText, memoryContext = '', conversationContext
     try {
       const content = attempt === 0
         ? content0
-        : await callLlamaCpp(messages, { temperature: 0.45 });
+        : await callLlamaCpp(messages, { temperature: 0.45, max_tokens: 512 });
       plan = parsePlanContent(content);
       lastErr = null;
       break;
