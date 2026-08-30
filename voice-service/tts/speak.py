@@ -13,7 +13,7 @@ import sounddevice as sd
 MODEL_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "models")
 
 DEFAULT_MODEL = os.environ.get("JARWIZZ_VOICE", "en_GB-jarvis-medium.onnx")
-DEFAULT_SPEED = float(os.environ.get("JARWIZZ_SPEED", "0.72"))
+DEFAULT_SPEED = float(os.environ.get("JARWIZZ_SPEED", "0.90"))
 _model = None
 _syn_config = None
 

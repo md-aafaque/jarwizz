@@ -124,7 +124,7 @@ if ($Voice) {
     $vErr = Join-Path $RunDir 'voice.err.log'
     # Jarvis voice + wakeword are now default; --wake enables hey_jarvis without training
     $env:JARWIZZ_VOICE = 'en_GB-jarvis-medium.onnx'
-    $env:JARWIZZ_SPEED = '0.72'
+    $env:JARWIZZ_SPEED = '0.90'
     $voiceArgs = @('-u', 'main.py', '--wake')
     # python -u: unbuffered stdout so the log file updates live
     Start-Process -FilePath $venvPy -ArgumentList $voiceArgs -WorkingDirectory $VoiceDir `

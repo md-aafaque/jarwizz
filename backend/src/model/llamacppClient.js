@@ -64,6 +64,9 @@ User: "what is on my screen"
 User: "what is the capital of France"
 {"steps":[{"description":"Answer user question","action_type":"answer_question","payload":{"source":"llm","query":"What is the capital of France?"},"tier":"read-only"}]}
 
+User: "search something cool and tell me about it"
+{"steps":[{"description":"Open Google","action_type":"browser_open","payload":{"url":"https://www.google.com"},"tier":"reversible"},{"description":"Search for cool facts","action_type":"browser_type","payload":{"selector":"textarea[name='q']","text":"cool interesting facts","url":"https://www.google.com"},"tier":"reversible"},{"description":"Read results","action_type":"browser_read","payload":{"url":"https://www.google.com"},"tier":"read-only"}]}
+
 User: "open youtube and search for lo-fi beats"
 {"steps":[{"description":"Open YouTube","action_type":"browser_open","payload":{"url":"https://www.youtube.com"},"tier":"reversible"},{"description":"Search for lo-fi beats","action_type":"browser_type","payload":{"selector":"input#search","text":"lo-fi beats","url":"https://www.youtube.com"},"tier":"reversible"},{"description":"Submit search","action_type":"browser_click","payload":{"selector":"button#search-icon-legacy","url":"https://www.youtube.com"},"tier":"reversible"}]}
 
@@ -233,6 +236,41 @@ function parseJson(content) {
 async function completeJson(messages, opts = {}) {
   const content = await complete(messages, opts);
   return parseJson(content);
+}
+
+/**
+ * Fast-path complexity classifier — single 32-token LLM call, stays in VRAM.
+ * Returns { tier:0-3, needsVision, needsTools, needsVerify } in ~80-120ms.
+ * Tier 0: chat (no tools), 1: single tool, 2: multi-step, 3: verify/retry.
+ */
+async function classifyComplexity(text, hasImage, historyLen) {
+  const lower = text.toLowerCase().trim();
+  // Regex fast path (no LLM) for obvious cases
+  if (/^(hi|hello|hey|thanks|thank you|bye|goodbye)\b/.test(lower) && lower.split(/\s+/).length <= 4) {
+    return { tier: 0, needsVision: false, needsTools: false, needsVerify: false };
+  }
+  if (hasImage && /(describe|what.*see|image|photo|picture)/.test(lower)) {
+    return { tier: 1, needsVision: true, needsTools: false, needsVerify: false };
+  }
+  if (/(list.*prompt|previous prompts|what did i say)/.test(lower)) {
+    return { tier: 0, needsVision: false, needsTools: false, needsVerify: false };
+  }
+  // Tiny LLM call for ambiguous cases — 32 tokens, temp 0.1
+  try {
+    const prompt = `Classify the user request into tier 0-3. Tier 0=chat/repeat (no tools), 1=single tool (one action), 2=multi-step (2-3 actions), 3=complex (needs verification/retry). HasImage=${hasImage}. Text: "${text.slice(0, 200)}" Reply ONLY JSON {"tier":0,"needsVision":false,"needsTools":false,"needsVerify":false}`;
+    const raw = await callLlamaCpp([{ role: 'user', content: prompt }], { temperature: 0.1, max_tokens: 32 });
+    const j = JSON.parse(raw.match(/\{[^}]+\}/)?.[0] || '{}');
+    if (typeof j.tier === 'number' && j.tier >= 0 && j.tier <= 3) {
+      return { tier: j.tier, needsVision: !!j.needsVision, needsTools: !!j.needsTools, needsVerify: !!j.needsVerify };
+    }
+  } catch {}
+  // Fallback heuristics
+  const words = lower.split(/\s+/).length;
+  const hasToolWords = /(search|open|find|replace|type|click|screen|app|file|email|image)/.test(lower);
+  if (!hasToolWords) return { tier: 0, needsVision: false, needsTools: false, needsVerify: false };
+  if (words > 12 || lower.includes(' and ') || lower.includes(' then ')) return { tier: 3, needsVision: hasImage, needsTools: true, needsVerify: true };
+  if (words > 6) return { tier: 2, needsVision: hasImage, needsTools: true, needsVerify: false };
+  return { tier: 1, needsVision: hasImage, needsTools: true, needsVerify: false };
 }
 
 async function generatePlan(commandText, memoryContext = '', conversationContext = '', attachments = []) {
@@ -553,4 +591,4 @@ async function describeScreen(imageBuffer, prompt = "Describe what's visible on 
   return content.trim();
 }
 
-module.exports = { generatePlan, describeScreen, complete, completeJson, parseJson, LLAMACPP_URL, MODEL_PATH };
+module.exports = { generatePlan, describeScreen, complete, completeJson, parseJson, classifyComplexity, LLAMACPP_URL, MODEL_PATH };

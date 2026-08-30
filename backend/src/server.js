@@ -304,9 +304,15 @@ app.post('/chats/:id/command', async (req, res) => {
       conversationContext += `\n\nThe user attached these files:\n${attNote}\nIf an image was attached and the command relates to it, describe or use it.`;
     }
 
+    // Fast-path classifier: tier 0-3, ~80ms, decides depth before full planning
+    const { classifyComplexity } = require('./model/llamacppClient');
+    const hasImage = attachments.some(a => (a.type || '').startsWith('image/'));
+    const classification = await classifyComplexity(text, hasImage, history.length);
+    console.log(`[CLASSIFY] tier=${classification.tier} vision=${classification.needsVision} tools=${classification.needsTools} verify=${classification.needsVerify}`);
+    // Tier 0 direct chat already handled via generatePlan's greeting shortcut, but list prompts is Tier 0 with direct recall
     // Direct memory recall for "list previous prompts" — don't waste LLM, just return history
     const lowerText = text.toLowerCase();
-    if ((lowerText.includes('list') && lowerText.includes('prompt')) || lowerText.includes('previous prompts') || lowerText.includes('what did i say'))) {
+    if (classification.tier === 0 && ((lowerText.includes('list') && lowerText.includes('prompt')) || lowerText.includes('previous prompts') || lowerText.includes('what did i say'))) {
       const userPrompts = history.filter(m => m.role === 'user').map(m => m.content);
       const reply = userPrompts.length
         ? `Here are your previous prompts in this session:\n${userPrompts.map((p,i) => `${i+1}. ${p}`).join('\n')}`
@@ -327,6 +333,8 @@ app.post('/chats/:id/command', async (req, res) => {
     plan._conversationContext = conversationContext;
     if (attachments.length) plan._attachments = attachments;
     plan._chatId = chatId;
+    plan._needsVerify = classification.needsVerify;
+    plan._tier = classification.tier;
 
     broadcast('plan_created', { plan, chat_id: chatId });
 
