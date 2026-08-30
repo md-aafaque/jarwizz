@@ -25,7 +25,7 @@ ACTION TYPES (use exactly these):
 - file_create: Create a file. Payload: { "path": "...", "content": "..." }
 - file_delete: Delete a file. Payload: { "path": "..." }
 - app_open: Open an application. Payload: { "target": "app name" }
-- read_screen: Look at the user's screen and describe it. Use for "what's on my screen", "read my screen", "what am I looking at". Payload: { "query": "what to look for" }
+- read_screen: Look at the user's screen and describe it. ONLY for "what's on my screen" / "what apps are open" when NO image is attached. If an image is attached, you can SEE it — use answer_question to describe the attached image, not read_screen. Payload: { "query": "what to look for" }
 - desktop_click: Click at screen coordinates in a native app. Payload: { "x": 640, "y": 360 }
 - desktop_type: Type text into the currently focused window. Payload: { "text": "text to type" }
 - answer_question: Answer from knowledge or summarize. Payload: { "source": "llm", "query": "..." }
@@ -40,6 +40,7 @@ RISK TIERS (classify every step):
 
 RULES:
 - When the user asks to search, look up, or find something online, use browser steps to search Google. Do NOT answer from your own knowledge.
+- Generic chat like "what can you do", "practically speaking...", "help me" → answer_question (you are the assistant, describe your capabilities), NEVER read_screen.
 - Keep steps atomic — one action per step.
 - Return ONLY valid JSON, no markdown, no explanation.
 - Payloads must be specific. Never return empty payload {}.
@@ -234,9 +235,11 @@ async function completeJson(messages, opts = {}) {
   return parseJson(content);
 }
 
-async function generatePlan(commandText, memoryContext = '', conversationContext = '') {
+async function generatePlan(commandText, memoryContext = '', conversationContext = '', attachments = []) {
   const lowerCmd = commandText.toLowerCase().trim();
   const { randomUUID } = require('crypto');
+  const fs = require('fs');
+  const path = require('path');
   const sid = () => randomUUID();
 
   const replyStep = (text, description = 'Respond to user') => ({
@@ -339,10 +342,40 @@ async function generatePlan(commandText, memoryContext = '', conversationContext
     messages.push({ role: 'system', content: `Previous conversation:\n${trimmed}` });
   }
 
-  const userMessage = memoryContextStr
+  const baseUserText = memoryContextStr
     ? `${systemContext}\nContext from memory:\n${memoryContextStr}\n\nUser command: ${commandText}`
     : `${systemContext}\nUser command: ${commandText}`;
-  messages.push({ role: 'user', content: userMessage });
+
+  // If image attachments exist, include them as vision for Qwen3-VL (resized to 768px)
+  const imageAttachments = (attachments || []).filter(a => (a.type || '').startsWith('image/'));
+  if (imageAttachments.length) {
+    const parts = [{ type: 'text', text: baseUserText + `\n\n[Attached ${imageAttachments.length} image(s) — you can see them. If asked to describe, use answer_question.]` }];
+    for (const img of imageAttachments.slice(0, 2)) {
+      try {
+        const filePath = path.join(__dirname, '..', '..', 'uploads', path.basename(img.url || ''));
+        if (!fs.existsSync(filePath)) continue;
+        let b64, mime = img.type || 'image/jpeg';
+        try {
+          const sharp = require('sharp');
+          const buf = await sharp(filePath).resize({ width: 768, height: 768, fit: 'inside', withoutEnlargement: true }).jpeg({ quality: 80 }).toBuffer();
+          b64 = buf.toString('base64');
+          mime = 'image/jpeg';
+        } catch {
+          const raw = fs.readFileSync(filePath);
+          if (raw.length > 800 * 1024) continue;
+          b64 = raw.toString('base64');
+        }
+        parts.push({ type: 'image_url', image_url: { url: `data:${mime};base64,${b64}` } });
+      } catch {}
+    }
+    if (parts.length > 1) {
+      messages.push({ role: 'user', content: parts });
+    } else {
+      messages.push({ role: 'user', content: baseUserText });
+    }
+  } else {
+    messages.push({ role: 'user', content: baseUserText });
+  }
 
   const content0 = await callLlamaCpp(messages, { temperature: 0.2 });
 
