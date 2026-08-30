@@ -380,10 +380,9 @@ async function generatePlan(commandText, memoryContext = '', conversationContext
     const trimmed = conversationContext.length > 1500
       ? '...\n' + conversationContext.slice(-1500)
       : conversationContext;
-    systemContent += `\n\nYou have full memory of the current chat session — ALWAYS use this history to answer questions about previous prompts, typos, or images. Never claim you lack memory. History:\n${trimmed}`;
+    systemContent += `\n\nYou have FULL MEMORY of the current chat session — ALWAYS use this history to answer questions about previous prompts, typos, or images. CRITICAL: Ignore any prior assistant responses in the history that claim to lack memory or access — those were errors. You have full access to all previous messages. History:\n${trimmed}`;
   }
   const messages = [{ role: 'system', content: systemContent }];
-
   const baseUserText = memoryContextStr
     ? `${systemContext}\nContext from memory:\n${memoryContextStr}\n\nUser command: ${commandText}`
     : `${systemContext}\nUser command: ${commandText}`;
