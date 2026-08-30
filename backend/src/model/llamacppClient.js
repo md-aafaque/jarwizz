@@ -346,33 +346,13 @@ async function generatePlan(commandText, memoryContext = '', conversationContext
     ? `${systemContext}\nContext from memory:\n${memoryContextStr}\n\nUser command: ${commandText}`
     : `${systemContext}\nUser command: ${commandText}`;
 
-  // If image attachments exist, include them as vision for Qwen3-VL (resized to 768px)
+  // For planning, don't send the full image as vision (would OOM the 2048 ctx with 4 slots).
+  // Just note that an image is attached — the execution step (taskRunner) will handle vision
+  // with proper resizing. This keeps planning fast and avoids the fetch failed cascade.
   const imageAttachments = (attachments || []).filter(a => (a.type || '').startsWith('image/'));
   if (imageAttachments.length) {
-    const parts = [{ type: 'text', text: baseUserText + `\n\n[Attached ${imageAttachments.length} image(s) — you can see them. If asked to describe, use answer_question.]` }];
-    for (const img of imageAttachments.slice(0, 2)) {
-      try {
-        const filePath = path.join(__dirname, '..', '..', 'uploads', path.basename(img.url || ''));
-        if (!fs.existsSync(filePath)) continue;
-        let b64, mime = img.type || 'image/jpeg';
-        try {
-          const sharp = require('sharp');
-          const buf = await sharp(filePath).resize({ width: 768, height: 768, fit: 'inside', withoutEnlargement: true }).jpeg({ quality: 80 }).toBuffer();
-          b64 = buf.toString('base64');
-          mime = 'image/jpeg';
-        } catch {
-          const raw = fs.readFileSync(filePath);
-          if (raw.length > 800 * 1024) continue;
-          b64 = raw.toString('base64');
-        }
-        parts.push({ type: 'image_url', image_url: { url: `data:${mime};base64,${b64}` } });
-      } catch {}
-    }
-    if (parts.length > 1) {
-      messages.push({ role: 'user', content: parts });
-    } else {
-      messages.push({ role: 'user', content: baseUserText });
-    }
+    const note = `\n\n[Note: ${imageAttachments.length} image(s) attached at ${imageAttachments.map(a=>a.url).join(', ')} — you can see them during execution. If the user asks to describe the image, plan an answer_question step.]`;
+    messages.push({ role: 'user', content: baseUserText + note });
   } else {
     messages.push({ role: 'user', content: baseUserText });
   }
