@@ -41,7 +41,7 @@ function resampleTo16k(input, fromRate) {
   return out;
 }
 
-export default function CommandBox({ onCommand }) {
+export default function CommandBox({ onCommand, disabled }) {
   const [text, setText] = useState('');
   const [sending, setSending] = useState(false);
   const [listening, setListening] = useState(false);
@@ -231,11 +231,11 @@ export default function CommandBox({ onCommand }) {
           className="hidden"
         />
 
-        {/* Mic button */}
+          {/* Mic button */}
         <button
           type="button"
           onClick={toggleMic}
-          disabled={transcribing}
+          disabled={transcribing || disabled}
           className={`
             shrink-0 w-10 h-10 rounded-lg flex items-center justify-center
             transition-all duration-200 border disabled:opacity-40
@@ -263,12 +263,14 @@ export default function CommandBox({ onCommand }) {
             value={text}
             onChange={(e) => { setText(e.target.value); baseTextRef.current = e.target.value; }}
             onKeyDown={handleKeyDown}
-            placeholder={listening
-              ? 'Listening... click mic again to stop'
-              : transcribing
-                ? 'Transcribing...'
-                : 'Type a command, attach a file, or click the mic'}
-            disabled={sending || transcribing}
+            placeholder={disabled
+              ? 'Jarwizz is working — please wait...'
+              : listening
+                ? 'Listening... click mic again to stop'
+                : transcribing
+                  ? 'Transcribing...'
+                  : 'Type a command, attach a file, or click the mic'}
+            disabled={sending || transcribing || disabled}
             className="
               w-full glass-strong rounded-xl
               pl-4 pr-20 py-3 font-mono text-sm text-text-primary
