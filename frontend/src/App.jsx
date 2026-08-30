@@ -306,19 +306,50 @@ export default function App() {
     // Optimistic user message (WS will dedupe if it echoes back)
     pushUserMessage(chatId, text, attachments);
     setOrbState('processing');
+    // Mark task as running optimistically so UI disables input
+    const tempTaskId = `temp-${Date.now()}`;
+    pushTask(chatId, { task_id: tempTaskId, command: text, steps: [], totalSteps: 1, status: 'running', expanded: false, createdAt: Date.now() });
 
     const controller = new AbortController();
     abortRef.current = controller;
     try {
-      await fetch(`${API}/chats/${chatId}/command`, {
+      const res = await fetch(`${API}/chats/${chatId}/command`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ text, attachments }),
         signal: controller.signal,
       });
+      if (res.status === 409) {
+        const err = await res.json().catch(() => ({}));
+        pushAssistantMessage(chatId, err.error || 'Already processing — please wait or press Stop.');
+        setOrbState('idle');
+        // Remove temp task
+        setTasksByChat(prev => {
+          const arr = prev[chatId] || [];
+          return { ...prev, [chatId]: arr.filter(t => t.task_id !== tempTaskId) };
+        });
+        return;
+      }
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({}));
+        throw new Error(err.error || `HTTP ${res.status}`);
+      }
+      // Remove temp task — real plan_created will create the proper one
+      setTasksByChat(prev => {
+        const arr = prev[chatId] || [];
+        return { ...prev, [chatId]: arr.filter(t => t.task_id !== tempTaskId) };
+      });
     } catch (err) {
-      if (err.name !== 'AbortError') console.error('Command failed:', err);
-      setOrbState('idle');
+      if (err.name !== 'AbortError') {
+        console.error('Command failed:', err);
+        pushAssistantMessage(chatId, `Error: ${err.message}`);
+        setOrbState('idle');
+      }
+      // Remove temp task on error too
+      setTasksByChat(prev => {
+        const arr = prev[chatId] || [];
+        return { ...prev, [chatId]: arr.filter(t => t.task_id !== tempTaskId) };
+      });
     } finally {
       abortRef.current = null;
     }
@@ -360,6 +391,8 @@ export default function App() {
     id: activeChatId,
     messages: chatMessages[activeChatId] || [],
   } : null;
+
+  const isProcessing = activeChatId ? (tasksByChat[activeChatId] || []).some(t => t.status === 'running') : false;
 
   return (
     <>
@@ -417,7 +450,8 @@ export default function App() {
       </div>
 
       <footer className="px-6 pt-3 pb-4 glass border-t border-border-subtle shrink-0">
-        <CommandBox onCommand={handleCommand} />
+        <CommandBox onCommand={handleCommand} disabled={isProcessing} />
+        {isProcessing && <div className="text-[11px] font-mono text-amber-400/80 mt-2 text-center animate-pulse">Jarwizz is working — input disabled until done (or press Stop)</div>}
       </footer>
 
       <ApprovalModal approval={approval} onApprove={handleApprove} onReject={handleReject} />

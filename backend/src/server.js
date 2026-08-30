@@ -127,6 +127,7 @@ app.post('/stop', (req, res) => {
   requestStop();
   cancelPendingApprovals();
   lastPendingApproval = null;
+  processingChats.clear();
   console.log('[STOP] Kill switch triggered');
   broadcast('stop', { message: 'All tasks stopped' });
   res.json({ status: 'stopped' });
@@ -262,6 +263,8 @@ app.delete('/chats/:id', (req, res) => {
   res.json({ status: 'deleted' });
 });
 
+const processingChats = new Set();
+
 // Chat-aware command endpoint — injects conversation history + attachments
 app.post('/chats/:id/command', async (req, res) => {
   const { text } = req.body;
@@ -273,6 +276,11 @@ app.post('/chats/:id/command', async (req, res) => {
 
   const chat = getChat(chatId);
   if (!chat) return res.status(404).json({ error: 'Chat not found' });
+
+  if (processingChats.has(chatId)) {
+    return res.status(409).json({ error: 'Another command is already running in this chat. Please wait or press Stop.' });
+  }
+  processingChats.add(chatId);
 
   const attachments = Array.isArray(req.body.attachments) ? req.body.attachments : [];
   addMessage(chatId, 'user', text, attachments.length ? { attachments } : null);
@@ -325,6 +333,9 @@ app.post('/chats/:id/command', async (req, res) => {
   } catch (err) {
     console.error('[CHAT ERROR]', err.message);
     res.status(500).json({ error: err.message });
+  } finally {
+    processingChats.delete(chatId);
+    broadcast('plan_finished', { chat_id: chatId });
   }
 });
 
