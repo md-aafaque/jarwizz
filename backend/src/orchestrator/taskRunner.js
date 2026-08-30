@@ -96,9 +96,9 @@ async function executeStep(step, sharedPages, conversationContext) {
       }
     } catch {}
 
-    // Build messages — include conversation context if available
+    // Build messages — first-person, direct to user
     const messages = [
-      { role: 'system', content: 'You are Jarwizz, a helpful voice assistant. Answer the user\'s question directly and concisely. Never output your reasoning or planning — just give the final answer. If the user asks "what is X", answer what X is. If they ask "tell me about X", give a brief summary. Be specific and factual. Max 2-3 sentences. If stored user information is provided and relevant, use it as the answer.' + prefContext },
+      { role: 'system', content: 'You are Jarwizz, a friendly voice assistant. Speak as "I" directly to the user, first-person, concise and helpful. Never describe what "the user" or "you" should do in third person — answer as yourself. Example: user asks "what is the best thing you can help with?" -> answer "I can help you with ..." not "You can help the user...". Max 2-3 sentences unless they ask for a list. If stored user info is provided, use it as your knowledge.' + prefContext },
     ];
 
     // Inject conversation history if available (trimmed for speed)
@@ -122,7 +122,11 @@ async function executeStep(step, sharedPages, conversationContext) {
       }),
     });
     const data = await response.json();
-    const text = data.choices?.[0]?.message?.content || data.message?.content || 'Sorry, I could not answer that.';
+    let text = data.choices?.[0]?.message?.content || data.message?.content || 'Sorry, I could not answer that.';
+    // Post-process: fix third-person planner leakage
+    if (/^You can help the user\b/.test(text)) text = text.replace(/^You can help the user\b/, 'I can help you');
+    text = text.replace(/You can help the user by/g, 'I can help you by');
+    text = text.replace(/Your best action is to/g, 'My best action is to');
     return { channel, output: { text }, screenshotBefore: null, screenshotAfter: null };
   }
 
