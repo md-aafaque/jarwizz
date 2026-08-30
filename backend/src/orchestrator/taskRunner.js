@@ -109,7 +109,39 @@ async function executeStep(step, sharedPages, conversationContext) {
       messages.push({ role: 'system', content: `Previous conversation:\n${trimmed}` });
     }
 
-    messages.push({ role: 'user', content: p.query || p.source || 'Hello' });
+    // If this llm step is for an attached image, include it as vision
+    const stepAttachments = p._attachments || [];
+    const imgAtts = stepAttachments.filter(a => (a.type || '').startsWith('image/'));
+    if (imgAtts.length) {
+      const parts = [{ type: 'text', text: p.query || 'Describe the image in detail.' }];
+      const fs = require('fs');
+      const path = require('path');
+      for (const img of imgAtts.slice(0, 2)) {
+        try {
+          const fp = path.join(__dirname, '..', '..', 'uploads', path.basename(img.url || ''));
+          if (!fs.existsSync(fp)) continue;
+          let b64, mime = img.type || 'image/jpeg';
+          try {
+            const sharp = require('sharp');
+            const buf = await sharp(fp).resize({ width: 768, height: 768, fit: 'inside', withoutEnlargement: true }).jpeg({ quality: 80 }).toBuffer();
+            b64 = buf.toString('base64');
+            mime = 'image/jpeg';
+          } catch {
+            const raw = fs.readFileSync(fp);
+            if (raw.length > 800 * 1024) continue;
+            b64 = raw.toString('base64');
+          }
+          parts.push({ type: 'image_url', image_url: { url: `data:${mime};base64,${b64}` } });
+        } catch {}
+      }
+      if (parts.length > 1) {
+        messages.push({ role: 'user', content: parts });
+      } else {
+        messages.push({ role: 'user', content: p.query || p.source || 'Hello' });
+      }
+    } else {
+      messages.push({ role: 'user', content: p.query || p.source || 'Hello' });
+    }
 
     const response = await fetch(`${LLAMACPP_URL.replace(/\/$/, '')}/v1/chat/completions`, {
       method: 'POST',
@@ -192,6 +224,7 @@ async function executeStep(step, sharedPages, conversationContext) {
 
 async function runPlan(plan, broadcast) {
   resetStop();
+  const chatId = plan._chatId || null;
 
   // Handle conversational replies (greetings, thanks, Q&A) — skip classification
   if (plan._conversational) {
@@ -204,6 +237,7 @@ async function runPlan(plan, broadcast) {
         step_id: plan.steps[0].step_id, step_index: 0,
         ...plan.steps[0], status: 'completed', approval_status: 'auto',
         output: { text: reply }, timestamp: new Date().toISOString(),
+        chat_id: chatId, task_id: taskId,
       };
       if (broadcast) broadcast('step_completed', result);
       logAction({ task_id: taskId, ...result, result: 'success' });
@@ -233,6 +267,12 @@ async function runPlan(plan, broadcast) {
   const results = [];
   const sharedPages = {};
   const jobContext = {}; // threads parsed listing / drafted letter across job steps
+  // Helper to always include chat_id/task_id for per-chat routing
+  const emit = (event, data) => {
+    if (chatId && !data.chat_id) data.chat_id = chatId;
+    if (!data.task_id) data.task_id = taskId;
+    if (broadcast) broadcast(event, data);
+  };
 
   for (let i = 0; i < classified.steps.length; i++) {
     if (isStopped()) {
@@ -243,7 +283,7 @@ async function runPlan(plan, broadcast) {
       };
       results.push(skipResult);
       logAction({ task_id: taskId, ...skipResult, approval_status: 'auto', result: 'failure', error: 'stopped' });
-      if (broadcast) broadcast('step_skipped', skipResult);
+      emit('step_skipped', skipResult);
       console.log(`  [STOPPED] Skipping step ${i + 1}`);
       continue;
     }
@@ -270,7 +310,7 @@ async function runPlan(plan, broadcast) {
         tier: step.tier, payload: approvalStepPayload,
         whitelist_override: step.whitelist_override || false,
       };
-      if (broadcast) broadcast('pending_approval', approvalPayload);
+      emit('pending_approval', approvalPayload);
       console.log(`  [APPROVAL NEEDED] Step ${i + 1}: ${step.description}`);
 
       const decision = await requestApproval(step);
@@ -283,7 +323,7 @@ async function runPlan(plan, broadcast) {
         };
         results.push(skipResult);
         logAction({ task_id: taskId, ...skipResult, result: 'failure', error: 'stopped' });
-        if (broadcast) broadcast('step_skipped', skipResult);
+        emit('step_skipped', skipResult);
         console.log(`  [STOPPED] Step ${i + 1}`);
         continue;
       }
@@ -296,14 +336,17 @@ async function runPlan(plan, broadcast) {
         };
         results.push(skipResult);
         logAction({ task_id: taskId, ...skipResult, result: 'failure', error: 'user_rejected' });
-        if (broadcast) broadcast('step_rejected', skipResult);
+        emit('step_rejected', skipResult);
         console.log(`  [REJECTED] Step ${i + 1}`);
         continue;
       }
     }
 
-    // Execute the step (thread job context into draft/submit payloads)
+    // Execute the step (thread job context + image attachments for vision)
     let execStep = step;
+    if (classified._attachments && step.action_type === 'answer_question') {
+      execStep = { ...execStep, payload: { ...execStep.payload, _attachments: classified._attachments } };
+    }
     if (step.action_type === 'job_draft' && (!step.payload.listing || !Object.keys(step.payload.listing || {}).length) && jobContext.listing) {
       execStep = { ...step, payload: { ...step.payload, listing: jobContext.listing } };
     } else if (step.action_type === 'job_application_submit') {
@@ -327,7 +370,7 @@ async function runPlan(plan, broadcast) {
       };
       results.push(stepResult);
       logAction({ task_id: taskId, ...stepResult, result: 'success' });
-      if (broadcast) broadcast('step_completed', stepResult);
+      emit('step_completed', stepResult);
       // Capture job context for downstream steps
       if (step.action_type === 'job_listing_parse' && execResult.output?.listing) {
         jobContext.listing = execResult.output.listing;
@@ -347,7 +390,7 @@ async function runPlan(plan, broadcast) {
       };
       results.push(errResult);
       logAction({ task_id: taskId, ...errResult, result: 'failure' });
-      if (broadcast) broadcast('step_error', errResult);
+      emit('step_error', errResult);
       console.log(`  [ERROR] Step ${i + 1}: ${err.message}`);
     }
   }
@@ -360,7 +403,7 @@ async function runPlan(plan, broadcast) {
   });
 
   // Tell clients the plan is done so they can clear live-task state
-  if (broadcast) broadcast('plan_finished', { task_id: taskId, total: results.length });
+  emit('plan_finished', { task_id: taskId, total: results.length });
 
   return { task_id: taskId, results };
 }

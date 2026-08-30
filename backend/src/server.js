@@ -304,12 +304,13 @@ app.post('/chats/:id/command', async (req, res) => {
       conversationContext += `\n\nThe user attached these files:\n${attNote}\nIf an image was attached and the command relates to it, describe or use it.`;
     }
 
-    const plan = await generatePlan(text, '', conversationContext);
+    const plan = await generatePlan(text, '', conversationContext, attachments);
     console.log(`[PLAN] ${plan.steps.length} step(s):`);
     plan.steps.forEach((s, i) => { console.log(`  ${i + 1}. [${s.tier}] ${s.description}`); });
 
     plan._conversationContext = conversationContext;
     if (attachments.length) plan._attachments = attachments;
+    plan._chatId = chatId;
 
     broadcast('plan_created', { plan, chat_id: chatId });
 

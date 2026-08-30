@@ -7,7 +7,7 @@ import LogViewer from './components/LogViewer';
 import TitleBar from './components/TitleBar';
 
 const API = '';
-const WS_URL = `ws://${window.location.host}/ws`;
+const WS_URL = 'ws://localhost:4000/ws';
 
 export default function App() {
   const [orbState, setOrbState] = useState('idle');
@@ -26,8 +26,8 @@ export default function App() {
 
   const wsRef = useRef(null);
   const abortRef = useRef(null);
-  // The chat that is currently executing a plan — step events belong to it.
-  const currentRunChat = useRef(null);
+  // Map task_id/step_id -> chat_id to route step events to correct chat (per-chat isolation)
+  const taskChatMap = useRef(new Map());
 
   useEffect(() => { activeChatRef.current = activeChatId; }, [activeChatId]);
 
@@ -132,12 +132,15 @@ export default function App() {
           }
 
           case 'plan_created': {
-            const chatId = data.chat_id || currentRunChat.current;
+            const chatId = data.chat_id;
             if (!chatId) break;
-            currentRunChat.current = chatId;
+            // Map all step_ids and task_id to this chat for per-chat routing
+            const planId = data.plan?.task_id || data.plan?.steps?.[0]?.step_id;
+            if (planId) taskChatMap.current.set(planId, chatId);
+            (data.plan?.steps || []).forEach(s => { if (s.step_id) taskChatMap.current.set(s.step_id, chatId); });
             if (!activeChatRef.current) setActiveChatId(chatId);
             pushTask(chatId, {
-              task_id: data.plan?.task_id || data.plan?.steps?.[0]?.step_id,
+              task_id: planId,
               command: data.plan?._originalCommand || 'Task',
               steps: [],
               totalSteps: data.plan?.steps?.length || 0,
@@ -152,8 +155,23 @@ export default function App() {
           case 'step_completed':
           case 'step_error':
           case 'step_skipped': {
-            const chatId = currentRunChat.current;
+            // Prefer explicit chat_id from backend, fallback to task/step mapping
+            let chatId = data.chat_id || taskChatMap.current.get(data.task_id) || taskChatMap.current.get(data.step_id);
+            if (!chatId && data.step_id) {
+              // Fallback: find chat that has a running task with this step
+              for (const [cid, tasks] of Object.entries(tasksByChat)) {
+                // tasksByChat is state, but we have ref via closure — use taskChatMap already
+              }
+            }
+            if (!chatId) {
+              // Last resort: active chat if it has a running task
+              const activeTasks = activeChatRef.current ? (tasksByChat[activeChatRef.current] || []) : [];
+              if (activeTasks.some(t => t.status === 'running')) chatId = activeChatRef.current;
+            }
             if (!chatId) break;
+            // Also map this step for future events
+            if (data.step_id) taskChatMap.current.set(data.step_id, chatId);
+            if (data.task_id) taskChatMap.current.set(data.task_id, chatId);
             updateLastTask(chatId, (t) => {
               const existing = t.steps || [];
               if (existing.some(s => s.step_id === data.step_id)) {
@@ -166,8 +184,14 @@ export default function App() {
           }
 
           case 'conversational_reply': {
-            const chatId = data.chat_id || currentRunChat.current;
-            if (chatId) pushAssistantMessage(chatId, data.text);
+            const chatId = data.chat_id;
+            if (chatId) {
+              pushAssistantMessage(chatId, data.text);
+            } else {
+              // Fallback to mapped task
+              const mapped = data.task_id ? taskChatMap.current.get(data.task_id) : null;
+              if (mapped) pushAssistantMessage(mapped, data.text);
+            }
             setOrbState('response');
             setTimeout(() => setOrbState(s => (s === 'response' ? 'idle' : s)), 2500);
             break;
@@ -199,19 +223,36 @@ export default function App() {
             break;
           }
 
-          case 'stop':
+          case 'stop': {
             setOrbState('idle');
             setApproval(null);
-            if (currentRunChat.current) updateLastTask(currentRunChat.current, t => ({ ...t, status: 'done' }));
-            currentRunChat.current = null;
+            const chatId = data.chat_id;
+            if (chatId) {
+              updateLastTask(chatId, t => ({ ...t, status: 'done' }));
+            } else {
+              // Clear all running tasks if no chat_id (global stop)
+              Object.keys(tasksByChat).forEach(cid => updateLastTask(cid, t => t.status === 'running' ? { ...t, status: 'done' } : t));
+            }
+            // Clear mappings for stopped chats
+            if (chatId) {
+              for (const [k,v] of taskChatMap.current.entries()) if (v === chatId) taskChatMap.current.delete(k);
+            } else taskChatMap.current.clear();
             break;
+          }
 
-          case 'plan_finished':
+          case 'plan_finished': {
             setOrbState('idle');
-            if (currentRunChat.current) updateLastTask(currentRunChat.current, t => ({ ...t, status: 'done' }));
-            currentRunChat.current = null;
+            const chatId = data.chat_id;
+            if (chatId) {
+              updateLastTask(chatId, t => ({ ...t, status: 'done' }));
+              for (const [k,v] of taskChatMap.current.entries()) if (v === chatId) taskChatMap.current.delete(k);
+            } else {
+              // Fallback: mark all running as done
+              Object.keys(tasksByChat).forEach(cid => updateLastTask(cid, t => t.status === 'running' ? { ...t, status: 'done' } : t));
+              taskChatMap.current.clear();
+            }
             break;
-        }
+          }
       };
 
       ws.onclose = () => {
