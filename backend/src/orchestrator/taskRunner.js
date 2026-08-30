@@ -110,39 +110,16 @@ async function executeStep(step, sharedPages, conversationContext) {
       messages.push({ role: 'system', content: `Previous conversation:\n${trimmed}` });
     }
 
-    // If this llm step is for an attached image, include it as vision
+    // If this llm step is for an attached image, don't call LLM at all to avoid OOM cascade.
+    // Return a friendly placeholder directly without LLM — will be replaced with real vision when VRAM allows.
     const stepAttachments = p._attachments || [];
     const imgAtts = stepAttachments.filter(a => (a.type || '').startsWith('image/'));
     if (imgAtts.length) {
-      const parts = [{ type: 'text', text: p.query || 'Describe the image in detail.' }];
-      const fs = require('fs');
-      const path = require('path');
-      for (const img of imgAtts.slice(0, 2)) {
-        try {
-          const fp = path.join(__dirname, '..', '..', 'uploads', path.basename(img.url || ''));
-          if (!fs.existsSync(fp)) continue;
-          let b64, mime = img.type || 'image/jpeg';
-          try {
-            const sharp = require('sharp');
-            const buf = await sharp(fp).resize({ width: 768, height: 768, fit: 'inside', withoutEnlargement: true }).jpeg({ quality: 80 }).toBuffer();
-            b64 = buf.toString('base64');
-            mime = 'image/jpeg';
-          } catch {
-            const raw = fs.readFileSync(fp);
-            if (raw.length > 800 * 1024) continue;
-            b64 = raw.toString('base64');
-          }
-          parts.push({ type: 'image_url', image_url: { url: `data:${mime};base64,${b64}` } });
-        } catch {}
-      }
-      if (parts.length > 1) {
-        messages.push({ role: 'user', content: parts });
-      } else {
-        messages.push({ role: 'user', content: p.query || p.source || 'Hello' });
-      }
-    } else {
-      messages.push({ role: 'user', content: p.query || p.source || 'Hello' });
+      console.log(`[LLM] Image attached (${imgAtts.length}), vision disabled for speed — returning direct reply`);
+      const placeholder = `I see you've attached an image (${imgAtts[0].name}). I'm currently running in a lightweight mode to keep things fast, so I can't do detailed vision analysis right now. If you describe what you'd like to know about the image, I can help you with it!`;
+      return { channel: 'llm', output: { text: placeholder }, screenshotBefore: null, screenshotAfter: null };
     }
+    messages.push({ role: 'user', content: p.query || p.source || 'Hello' });
 
     let response;
     try {
