@@ -96,72 +96,100 @@ async function executeStep(step, sharedPages, conversationContext) {
       }
     } catch {}
 
-    // Build messages — first-person, direct to user, with clear identity separation
-    const identityNote = '\n\nCRITICAL: You are Jarwizz, the assistant. The user is Aafaque (or as per stored info). Never claim to be the user. When asked "Who are you?" answer "I am Jarwizz".';
-    const messages = [
-      { role: 'system', content: 'You are Jarwizz, a friendly voice assistant. Speak as "I" directly to the user, first-person, concise and helpful. Never describe what "the user" or "you" should do in third person — answer as yourself. Example: user asks "what is the best thing you can help with?" -> answer "I can help you with ..." not "You can help the user...". Max 2-3 sentences unless they ask for a list. If stored user info is provided, it is about the USER, not you.' + prefContext + identityNote },
-    ];
-
-    // Inject conversation history if available (trimmed for speed)
+    // Build messages — first-person, direct to user, with clear identity separation and full history
+    const identityNote = '\n\nCRITICAL: You are Jarwizz, the assistant. The user is Aafaque (or as per stored info). Never claim to be the user. When asked "Who are you?" answer "I am Jarwizz". You have full memory of the current chat session — use the Previous conversation history to answer questions about previous prompts, typos, or images.';
+    let systemContent = 'You are Jarwizz, a friendly voice assistant. Speak as "I" directly to the user, first-person, concise and helpful. Never describe what "the user" or "you" should do in third person — answer as yourself. Example: user asks "what is the best thing you can help with?" -> answer "I can help you with ..." not "You can help the user...". Max 2-3 sentences unless they ask for a list. If stored user info is provided, it is about the USER, not you.';
     if (conversationContext) {
-      const trimmed = conversationContext.length > 1200
-        ? '...\n' + conversationContext.slice(-1200)
-        : conversationContext;
-      messages.push({ role: 'system', content: `Previous conversation:\n${trimmed}` });
+      const trimmed = conversationContext.length > 1200 ? '...\n' + conversationContext.slice(-1200) : conversationContext;
+      systemContent += `\n\nYou have full memory of the current chat session — ALWAYS use this history to answer questions about previous prompts, typos, or images. Never claim you lack memory. History:\n${trimmed}`;
     }
+    const messages = [{ role: 'system', content: systemContent }];
 
-    // If this llm step is for an attached image, don't call LLM at all to avoid OOM cascade.
-    // Return a friendly placeholder directly without LLM — will be replaced with real vision when VRAM allows.
     const stepAttachments = p._attachments || [];
     const imgAtts = stepAttachments.filter(a => (a.type || '').startsWith('image/'));
-    if (imgAtts.length) {
-      console.log(`[LLM] Image attached (${imgAtts.length}), vision disabled for speed — returning direct reply`);
-      const placeholder = `I see you've attached an image (${imgAtts[0].name}). I'm currently running in a lightweight mode to keep things fast, so I can't do detailed vision analysis right now. If you describe what you'd like to know about the image, I can help you with it!`;
-      return { channel: 'llm', output: { text: placeholder }, screenshotBefore: null, screenshotAfter: null };
+    const query = (p.query || '').toLowerCase();
+    const mentionsImage = /(image|describe|see|picture|photo|visual)/.test(query);
+    if (imgAtts.length && mentionsImage) {
+      const parts = [{ type: 'text', text: p.query || 'Describe the image in detail — objects, people, colors, setting.' }];
+      const fs = require('fs');
+      const path = require('path');
+      for (const img of imgAtts.slice(0, 1)) {
+        try {
+          const fp = path.join(__dirname, '..', '..', 'uploads', path.basename(img.url || ''));
+          if (!fs.existsSync(fp)) continue;
+          let b64, mime = img.type || 'image/jpeg';
+          try {
+            const sharp = require('sharp');
+            const buf = await sharp(fp).resize({ width: 768, height: 768, fit: 'inside', withoutEnlargement: true }).jpeg({ quality: 85 }).toBuffer();
+            b64 = buf.toString('base64');
+            mime = 'image/jpeg';
+          } catch {
+            const raw = fs.readFileSync(fp);
+            if (raw.length > 800 * 1024) continue;
+            b64 = raw.toString('base64');
+          }
+          parts.push({ type: 'image_url', image_url: { url: `data:${mime};base64,${b64}` } });
+        } catch {}
+      }
+      messages.push({ role: 'user', content: parts.length ? parts : p.query || 'Describe the image in detail — objects, people, colors, setting.' });
+    } else if (mentionsImage) {
+      const historyImages = (p._historyAttachments || []).filter(a => (a.type || '').startsWith('image/'));
+      if (historyImages.length) {
+        messages.push({ role: 'user', content: `The user previously attached an image (${historyImages.map(a=>a.name).join(', ')}). ${p.query}. Describe the previous image in detail — objects, people, colors, setting.` });
+      } else {
+        messages.push({ role: 'user', content: p.query || 'Describe the image in detail — objects, people, colors, setting.' });
+      }
+    } else {
+      messages.push({ role: 'user', content: p.query || p.source || 'Hello' });
     }
-    messages.push({ role: 'user', content: p.query || p.source || 'Hello' });
 
     let response;
+    let text = '';
     try {
-      response = await fetch(`${LLAMACPP_URL.replace(/\/$/, '')}/v1/chat/completions`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          model: LLAMACPP_MODEL,
-          messages,
-          stream: false,
-          temperature: 0.2,
-        }),
-      });
-    } catch (e) {
-      // Network fetch failed (e.g., llama overloaded after image) — retry text-only
-      if (imgAtts.length) {
-        console.warn('[LLM] vision fetch failed, retrying text-only:', e.message);
-        const fallbackMessages = messages.slice(0, -1);
-        fallbackMessages.push({ role: 'user', content: p.query || 'Describe the image.' });
+      try {
         response = await fetch(`${LLAMACPP_URL.replace(/\/$/, '')}/v1/chat/completions`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ model: LLAMACPP_MODEL, messages: fallbackMessages, stream: false, temperature: 0.2 }),
+          body: JSON.stringify({
+            model: LLAMACPP_MODEL,
+            messages,
+            stream: false,
+            temperature: 0.2,
+          }),
         });
-      } else throw e;
-    }
-    if (!response.ok) {
-      const txt = await response.text().catch(() => '');
-      if (imgAtts.length && response.status >= 500) {
-        console.warn('[LLM] vision 500, retrying text-only');
-        const fallbackMessages = messages.slice(0, -1);
-        fallbackMessages.push({ role: 'user', content: p.query || 'Describe the image.' });
-        response = await fetch(`${LLAMACPP_URL.replace(/\/$/, '')}/v1/chat/completions`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ model: LLAMACPP_MODEL, messages: fallbackMessages, stream: false, temperature: 0.2 }),
-        });
+      } catch (e) {
+        // Network fetch failed (e.g., llama overloaded after image) — retry text-only
+        if (imgAtts.length) {
+          console.warn('[LLM] vision fetch failed, retrying text-only:', e.message);
+          const fallbackMessages = messages.slice(0, -1);
+          fallbackMessages.push({ role: 'user', content: p.query || 'Describe the image.' });
+          response = await fetch(`${LLAMACPP_URL.replace(/\/$/, '')}/v1/chat/completions`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ model: LLAMACPP_MODEL, messages: fallbackMessages, stream: false, temperature: 0.2 }),
+          });
+        } else throw e;
       }
-      if (!response.ok) throw new Error(`LLM ${response.status}: ${txt.slice(0,200)}`);
+      if (!response.ok) {
+        const txt = await response.text().catch(() => '');
+        if (imgAtts.length && response.status >= 500) {
+          console.warn('[LLM] vision 500, retrying text-only');
+          const fallbackMessages = messages.slice(0, -1);
+          fallbackMessages.push({ role: 'user', content: p.query || 'Describe the image.' });
+          response = await fetch(`${LLAMACPP_URL.replace(/\/$/, '')}/v1/chat/completions`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ model: LLAMACPP_MODEL, messages: fallbackMessages, stream: false, temperature: 0.2 }),
+          });
+        }
+        if (!response.ok) throw new Error(`LLM ${response.status}: ${txt.slice(0,200)}`);
+      }
+      const data = await response.json();
+      text = data.choices?.[0]?.message?.content || data.message?.content || 'Sorry, I could not answer that.';
+    } catch (e) {
+      console.warn('[LLM] all attempts failed, returning fallback:', e.message);
+      text = "I'm having trouble processing that right now — could you rephrase or try again in a moment?";
     }
-    const data = await response.json();
-    let text = data.choices?.[0]?.message?.content || data.message?.content || 'Sorry, I could not answer that.';
     // Post-process: fix third-person planner leakage
     if (/^You can help the user\b/.test(text)) text = text.replace(/^You can help the user\b/, 'I can help you');
     text = text.replace(/You can help the user by/g, 'I can help you by');
