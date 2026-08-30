@@ -261,6 +261,8 @@ async function classifyComplexity(text, hasImage, historyLen) {
     const raw = await callLlamaCpp([{ role: 'user', content: prompt }], { temperature: 0.1, max_tokens: 32 });
     const j = JSON.parse(raw.match(/\{[^}]+\}/)?.[0] || '{}');
     if (typeof j.tier === 'number' && j.tier >= 0 && j.tier <= 3) {
+      // Strict: no vision without an actual attached image, even if LLM says so
+      if (!hasImage) j.needsVision = false;
       return { tier: j.tier, needsVision: !!j.needsVision, needsTools: !!j.needsTools, needsVerify: !!j.needsVerify };
     }
   } catch {}
@@ -395,7 +397,16 @@ async function generatePlan(commandText, memoryContext = '', conversationContext
     messages.push({ role: 'user', content: baseUserText });
   }
 
-  const content0 = await callLlamaCpp(messages, { temperature: 0.2 });
+  let content0;
+  try {
+    content0 = await callLlamaCpp(messages, { temperature: 0.2 });
+  } catch (e) {
+    console.warn('[LLM] planning fetch failed, using fallback:', e.message);
+    // Fallback: treat as simple chat, don't try to plan tool calls
+    return {
+      steps: [{ step_id: require('crypto').randomUUID(), description: 'Answer user question', action_type: 'answer_question', payload: { source: 'llm', query: commandText }, tier: 'read-only' }],
+    };
+  }
 
   function parsePlanContent(content) {
     let plan;

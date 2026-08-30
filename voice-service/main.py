@@ -66,7 +66,7 @@ def detect_speed_intent(text):
         return min(1.6, round(current_speed * 1.25, 2))
     return None
 CHUNK_SIZE = 1280  # 80ms
-WAKE_THRESHOLD = 0.2
+WAKE_THRESHOLD = 0.15
 SILENCE_THRESHOLD = 0.01
 SILENCE_TIMEOUT = 1.5  # seconds of silence to stop recording
 MAX_RECORD_SECONDS = 10
