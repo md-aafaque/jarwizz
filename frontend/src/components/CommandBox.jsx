@@ -58,31 +58,14 @@ export default function CommandBox({ onCommand, disabled }) {
   // Chrome/Edge and also in Electron when the OS speech service is available.
   // Falls back to Whisper batch (MediaRecorder) if not supported.
   useEffect(() => {
+    const inElectron = typeof window !== 'undefined' && !!window.jarwizz;
     const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
-    if (SpeechRecognition) {
+    if (SpeechRecognition && !inElectron) {
       setSpeechSupported(true);
       const recognition = new SpeechRecognition();
       recognition.continuous = false;
       recognition.interimResults = true;
       recognition.lang = 'en-US';
-
-      recognition.onresult = (event) => {
-        let finalTranscript = '';
-        let interimTranscript = '';
-        for (let i = event.resultIndex; i < event.results.length; i++) {
-          if (event.results[i].isFinal) {
-            finalTranscript += event.results[i][0].transcript;
-          } else {
-            interimTranscript += event.results[i][0].transcript;
-          }
-        }
-        if (finalTranscript) {
-          baseTextRef.current = `${baseTextRef.current}${finalTranscript}`.replace(/\s+/g, ' ');
-          setText(baseTextRef.current);
-        } else if (interimTranscript) {
-          setText(`${baseTextRef.current}${interimTranscript}`);
-        }
-      };
 
       let hasFinal = false;
       recognition.onresult = (event) => {
