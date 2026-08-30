@@ -304,15 +304,22 @@ app.post('/chats/:id/command', async (req, res) => {
       conversationContext += `\n\nThe user attached these files:\n${attNote}\nIf an image was attached and the command relates to it, describe or use it.`;
     }
 
+    // Collect all historical image attachments for vision recall (must be before classifyComplexity)
+    const historyImages = history.flatMap(m => (m.attachments || []).filter(a => (a.type || '').startsWith('image/')));
     // Fast-path classifier: tier 0-3, ~80ms, decides depth before full planning
     const { classifyComplexity } = require('./model/llamacppClient');
-    const hasImage = attachments.some(a => (a.type || '').startsWith('image/'));
+    const hasImageNow = attachments.some(a => (a.type || '').startsWith('image/'));
+    const hasImageHistory = historyImages.some(a => (a.type || '').startsWith('image/'));
+    const lowerForClassify = text.toLowerCase();
+    const hasImage = hasImageNow || (hasImageHistory && lowerForClassify.includes('previous') && lowerForClassify.includes('image'));
     const classification = await classifyComplexity(text, hasImage, history.length);
     console.log(`[CLASSIFY] tier=${classification.tier} vision=${classification.needsVision} tools=${classification.needsTools} verify=${classification.needsVerify}`);
     // Tier 0 direct chat already handled via generatePlan's greeting shortcut, but list prompts is Tier 0 with direct recall
-    // Direct memory recall for "list previous prompts" — don't waste LLM, just return history
+    // Direct memory recall for pure list queries (not image description)
     const lowerText = text.toLowerCase();
-    if (classification.tier === 0 && ((lowerText.includes('list') && lowerText.includes('prompt')) || lowerText.includes('previous prompts') || lowerText.includes('what did i say'))) {
+    const isListQuery = (lowerText.includes('list') && lowerText.includes('prompt')) || lowerText.includes('previous prompts') || lowerText.includes('what did i say') || lowerText.includes('what did i just send');
+    const isImageHistoryQuery = lowerText.includes('describe') && lowerText.includes('previous') && lowerText.includes('image');
+    if (classification.tier === 0 && isListQuery && !isImageHistoryQuery) {
       const userPrompts = history.filter(m => m.role === 'user').map(m => m.content);
       const reply = userPrompts.length
         ? `Here are your previous prompts in this session:\n${userPrompts.map((p,i) => `${i+1}. ${p}`).join('\n')}`
@@ -326,12 +333,22 @@ app.post('/chats/:id/command', async (req, res) => {
       return res.json({ task_id: fakePlan.steps[0].step_id, plan: fakePlan, results: [{ status: 'completed', output: { text: reply } }], reply, chat_id: chatId });
     }
 
-    const plan = await generatePlan(text, '', conversationContext, attachments);
+    // For image history queries, use the historical image as the attachment for vision
+    let effectiveAttachments = attachments;
+    const lowerForImage = text.toLowerCase();
+    const isImageHistoryQuery2 = lowerForImage.includes('previous') && lowerForImage.includes('image') && historyImages.length;
+    if (isImageHistoryQuery2 && !effectiveAttachments.length) {
+      effectiveAttachments = historyImages.slice(0, 1);
+      console.log(`[HISTORY] Using previous image ${effectiveAttachments[0].url} for vision`);
+    }
+
+    const plan = await generatePlan(text, '', conversationContext, effectiveAttachments);
     console.log(`[PLAN] ${plan.steps.length} step(s):`);
     plan.steps.forEach((s, i) => { console.log(`  ${i + 1}. [${s.tier}] ${s.description}`); });
 
     plan._conversationContext = conversationContext;
-    if (attachments.length) plan._attachments = attachments;
+    if (effectiveAttachments.length) plan._attachments = effectiveAttachments;
+    if (historyImages.length) plan._historyAttachments = historyImages;
     plan._chatId = chatId;
     plan._needsVerify = classification.needsVerify;
     plan._tier = classification.tier;

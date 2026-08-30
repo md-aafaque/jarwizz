@@ -272,7 +272,10 @@ async function classifyComplexity(text, hasImage, historyLen) {
   if (!hasToolWords) return { tier: 0, needsVision: false, needsTools: false, needsVerify: false };
   if (words > 12 || lower.includes(' and ') || lower.includes(' then ')) return { tier: 3, needsVision: hasImage, needsTools: true, needsVerify: true };
   if (words > 6) return { tier: 2, needsVision: hasImage, needsTools: true, needsVerify: false };
-  return { tier: 1, needsVision: hasImage, needsTools: true, needsVerify: false };
+  const result = { tier: 1, needsVision: hasImage, needsTools: true, needsVerify: false };
+  // HARD GUARD: never enable vision without an actual attached image
+  if (!hasImage) result.needsVision = false;
+  return result;
 }
 
 async function generatePlan(commandText, memoryContext = '', conversationContext = '', attachments = []) {
@@ -371,16 +374,15 @@ async function generatePlan(commandText, memoryContext = '', conversationContext
   const now = new Date();
   const systemContext = `Current date/time: ${now.toISOString()} (${now.toLocaleDateString('en-US', { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' })}, ${now.toLocaleTimeString('en-US')}).`;
 
-  // Build messages array with conversation history
-  const messages = [{ role: 'system', content: SYSTEM_PROMPT }];
-
-  // Inject conversation history if available (trimmed — huge contexts slow the local model)
+  // Build messages array with conversation history merged into the single system message
+  let systemContent = SYSTEM_PROMPT;
   if (conversationContext) {
     const trimmed = conversationContext.length > 1500
       ? '...\n' + conversationContext.slice(-1500)
       : conversationContext;
-    messages.push({ role: 'system', content: `Previous conversation:\n${trimmed}` });
+    systemContent += `\n\nYou have full memory of the current chat session — ALWAYS use this history to answer questions about previous prompts, typos, or images. Never claim you lack memory. History:\n${trimmed}`;
   }
+  const messages = [{ role: 'system', content: systemContent }];
 
   const baseUserText = memoryContextStr
     ? `${systemContext}\nContext from memory:\n${memoryContextStr}\n\nUser command: ${commandText}`
@@ -467,6 +469,20 @@ async function generatePlan(commandText, memoryContext = '', conversationContext
   // Drop malformed entries (model sometimes returns strings/null instead of objects)
   // — these previously crashed downstream code reading properties off undefined
   plan.steps = plan.steps.filter(s => s && typeof s === 'object' && !Array.isArray(s));
+
+  // GUARD: if no image attachments are actually present, never emit vision steps.
+  // This prevents fetch failed cascades and malformed JSON when the model hallucinates vision.
+  const currentImageAttachments = (attachments || []).filter(a => (a.type || '').startsWith('image/'));
+  if (!currentImageAttachments.length) {
+    for (const step of plan.steps) {
+      if (step.action_type === 'read_screen' || /(describe|image|picture|photo|see|visual)/i.test(step.description || '')) {
+        step.action_type = 'answer_question';
+        step.payload = { source: 'llm', query: step.payload?.query || 'Answer user question' };
+        step.tier = 'read-only';
+        step.description = 'Answer user question';
+      }
+    }
+  }
 
   // Post-process: validate and fix steps — tier correction mirrors guardrails/classifier.js (defense in depth)
   const validTiers = ['read-only', 'reversible', 'irreversible'];
