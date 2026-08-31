@@ -26,6 +26,9 @@ export default function App() {
 
   const wsRef = useRef(null);
   const abortRef = useRef(null);
+  // Optimistic per-chat lock — true immediately when handleCommand starts,
+  // so the UI blocks before the 1-2s WS plan_created arrives.
+  const [pendingByChat, setPendingByChat] = useState(() => new Set());
   // The chat that is currently executing a plan — step events belong to it.
   const currentRunChat = useRef(null);
 
@@ -146,6 +149,7 @@ export default function App() {
               createdAt: Date.now(),
             });
             setOrbState('processing');
+            // Optimistic lock now confirmed by server — keep pending until plan_finished clears it
             break;
           }
 
@@ -199,18 +203,30 @@ export default function App() {
             break;
           }
 
-          case 'stop':
+          case 'stop': {
+            const chatId = currentRunChat.current;
             setOrbState('idle');
             setApproval(null);
-            if (currentRunChat.current) updateLastTask(currentRunChat.current, t => ({ ...t, status: 'done' }));
+            if (chatId) {
+              updateLastTask(chatId, t => ({ ...t, status: 'done' }));
+              setPendingByChat(prev => { const n = new Set(prev); n.delete(chatId); return n; });
+            }
             currentRunChat.current = null;
             break;
+          }
 
-          case 'plan_finished':
+          case 'plan_finished': {
+            const chatId = data.chat_id || currentRunChat.current;
             setOrbState('idle');
-            if (currentRunChat.current) updateLastTask(currentRunChat.current, t => ({ ...t, status: 'done' }));
+            if (chatId) {
+              updateLastTask(chatId, t => ({ ...t, status: 'done' }));
+              setPendingByChat(prev => { const n = new Set(prev); n.delete(chatId); return n; });
+            } else if (currentRunChat.current) {
+              updateLastTask(currentRunChat.current, t => ({ ...t, status: 'done' }));
+            }
             currentRunChat.current = null;
             break;
+          }
         }
       };
 
@@ -283,6 +299,11 @@ export default function App() {
       }
     }
 
+    // Optimistic lock — block UI immediately, don't wait 1-2s for plan_created
+    setPendingByChat(prev => { const n = new Set(prev); n.add(chatId); return n; });
+    setOrbState('processing');
+    currentRunChat.current = chatId;
+
     // Upload any attachments, then include their URLs in the command
     let attachments = [];
     if (files.length) {
@@ -305,24 +326,41 @@ export default function App() {
 
     // Optimistic user message (WS will dedupe if it echoes back)
     pushUserMessage(chatId, text, attachments);
-    setOrbState('processing');
 
     const controller = new AbortController();
     abortRef.current = controller;
     try {
-      await fetch(`${API}/chats/${chatId}/command`, {
+      const res = await fetch(`${API}/chats/${chatId}/command`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ text, attachments }),
         signal: controller.signal,
       });
+      if (res.status === 409) {
+        // Server busy in this chat — keep user message but surface why nothing happened
+        const body = await res.json().catch(() => ({}));
+        pushAssistantMessage(chatId, body.error || 'This chat is still working on the previous request. Please wait a moment or press Stop.');
+        setPendingByChat(prev => { const n = new Set(prev); n.delete(chatId); return n; });
+        setOrbState('idle');
+        return;
+      }
+      if (!res.ok) {
+        const body = await res.json().catch(() => ({}));
+        throw new Error(body.error || `Request failed ${res.status}`);
+      }
+      // Server will broadcast plan_created/step_completed/plan_finished — pending cleared there via WS
     } catch (err) {
-      if (err.name !== 'AbortError') console.error('Command failed:', err);
+      if (err.name !== 'AbortError') {
+        console.error('Command failed:', err);
+        pushAssistantMessage(chatId, `Something went wrong: ${err.message}`);
+      }
       setOrbState('idle');
+      setPendingByChat(prev => { const n = new Set(prev); n.delete(chatId); return n; });
     } finally {
       abortRef.current = null;
+      // Don't clear pending here — plan_finished/409/error handlers do it so the spinner stays until server is truly done
     }
-  }, [pushUserMessage]);
+  }, [pushUserMessage, pushAssistantMessage, pushTask, updateLastTask]);
 
   const handleToggleTask = useCallback((chatId, taskId) => {
     setTasksByChat(prev => {
@@ -354,14 +392,22 @@ export default function App() {
     await fetch(`${API}/stop`, { method: 'POST' });
     setOrbState('idle');
     setApproval(null);
-  }, []);
+    if (activeChatRef.current) {
+      setPendingByChat(prev => { const n = new Set(prev); n.delete(activeChatRef.current); return n; });
+      updateLastTask(activeChatRef.current, t => ({ ...t, status: 'done' }));
+    }
+  }, [updateLastTask]);
 
   const activeChat = activeChatId ? {
     id: activeChatId,
     messages: chatMessages[activeChatId] || [],
   } : null;
 
-  const isProcessing = activeChatId ? (tasksByChat[activeChatId] || []).some(t => t.status === 'running') : false;
+  const isProcessing = Boolean(
+    (activeChatId && pendingByChat.has(activeChatId)) ||
+    (activeChatId && (tasksByChat[activeChatId] || []).some(t => t.status === 'running')) ||
+    orbState === 'processing' || orbState === 'executing'
+  );
 
   return (
     <>

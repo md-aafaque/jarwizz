@@ -120,12 +120,13 @@ async function executeStep(step, sharedPages, conversationContext) {
           let b64, mime = img.type || 'image/jpeg';
           try {
             const sharp = require('sharp');
-            const buf = await sharp(fp).resize({ width: 768, height: 768, fit: 'inside', withoutEnlargement: true }).jpeg({ quality: 85 }).toBuffer();
+            // 512px keeps vision quality high while cutting tokens ~2x (768 ~1900 tokens -> 512 ~900 tokens), fits 2048/4096 ctx
+            const buf = await sharp(fp).resize({ width: 512, height: 512, fit: 'inside', withoutEnlargement: true }).jpeg({ quality: 90 }).toBuffer();
             b64 = buf.toString('base64');
             mime = 'image/jpeg';
           } catch {
             const raw = fs.readFileSync(fp);
-            if (raw.length > 800 * 1024) continue;
+            if (raw.length > 500 * 1024) continue;
             b64 = raw.toString('base64');
           }
           parts.push({ type: 'image_url', image_url: { url: `data:${mime};base64,${b64}` } });
@@ -172,15 +173,22 @@ async function executeStep(step, sharedPages, conversationContext) {
       }
       if (!response.ok) {
         const txt = await response.text().catch(() => '');
-        if (imgAtts.length && response.status >= 500) {
-          console.warn('[LLM] vision 500, retrying text-only');
+        const isContextOverflow = txt.includes('exceed') || txt.includes('context size') || txt.toLowerCase().includes('too many tokens') || txt.includes('n_prompt_tokens');
+        if (imgAtts.length && (response.status >= 500 || response.status === 400 || isContextOverflow)) {
+          console.warn(`[LLM] vision error ${response.status} (${isContextOverflow ? 'context overflow' : 'server error'}), retrying text-only without image`);
           const fallbackMessages = messages.slice(0, -1);
-          fallbackMessages.push({ role: 'user', content: p.query || 'Describe the image.' });
+          // Fallback without the heavy image payload, but keep the query + tell model image was too large
+          const fallbackQuery = `${p.query || 'Describe the image.'} [Note: the attached image was too large for the current context — please answer from the query alone or say you need a smaller image.]`;
+          fallbackMessages.push({ role: 'user', content: fallbackQuery });
           response = await fetch(`${LLAMACPP_URL.replace(/\/$/, '')}/v1/chat/completions`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ model: LLAMACPP_MODEL, messages: fallbackMessages, stream: false, temperature: 0.2 }),
           });
+          if (!response.ok) {
+            const txt2 = await response.text().catch(() => '');
+            console.warn(`[LLM] fallback also failed ${response.status}: ${txt2.slice(0,150)}`);
+          }
         }
         if (!response.ok) throw new Error(`LLM ${response.status}: ${txt.slice(0,200)}`);
       }
