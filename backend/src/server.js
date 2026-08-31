@@ -295,7 +295,18 @@ app.post('/chats/:id/command', async (req, res) => {
   try {
     console.log(`[CHAT:${chatId}] "${text}"`);
     const history = getRecentMessages(chatId, 20);
-    let conversationContext = history
+    // Filter out polluted prior broken responses that claimed no memory — otherwise model repeats them
+    const cleanHistory = history.filter(m => {
+      if (m.role !== 'assistant') return true;
+      const c = (m.content || '').toLowerCase();
+      return !(
+        c.includes("don't have access") ||
+        c.includes('can only respond to') ||
+        c.includes("lack memory") ||
+        c.includes('no access to the user')
+      );
+    });
+    let conversationContext = cleanHistory
       .filter(m => m.role !== 'system')
       .map(m => `${m.role === 'user' ? 'User' : 'Jarwizz'}: ${m.content}`)
       .join('\n');

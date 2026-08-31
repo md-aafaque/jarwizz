@@ -13,3 +13,8 @@ backend/memory.db-shm
 backend/memory.db-wal
 backend/memory-embeddings.jsonl
 .run/
+backend/uploads/
+frontend/public/jarvis-*.wav
+frontend/public/jarvis-*.mp3
+voice-service/tts/models/*.onnx
+voice-service/tts/models/*.onnx.json
