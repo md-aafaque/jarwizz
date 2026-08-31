@@ -377,8 +377,8 @@ async function generatePlan(commandText, memoryContext = '', conversationContext
   // Build messages array with conversation history merged into the single system message
   let systemContent = SYSTEM_PROMPT;
   if (conversationContext) {
-    const trimmed = conversationContext.length > 1500
-      ? '...\n' + conversationContext.slice(-1500)
+    const trimmed = conversationContext.length > 500
+      ? '...\n' + conversationContext.slice(-500)
       : conversationContext;
     systemContent += `\n\nYou have FULL MEMORY of the current chat session — ALWAYS use this history to answer questions about previous prompts, typos, or images. CRITICAL: Ignore any prior assistant responses in the history that claim to lack memory or access — those were errors. You have full access to all previous messages. History:\n${trimmed}`;
   }
