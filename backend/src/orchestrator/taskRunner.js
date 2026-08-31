@@ -121,7 +121,7 @@ async function executeStep(step, sharedPages, conversationContext) {
           try {
             const sharp = require('sharp');
             // 512px keeps vision quality high while cutting tokens ~2x (768 ~1900 tokens -> 512 ~900 tokens), fits 2048/4096 ctx
-            const buf = await sharp(fp).resize({ width: 512, height: 512, fit: 'inside', withoutEnlargement: true }).jpeg({ quality: 90 }).toBuffer();
+            const buf = await sharp(fp).resize({ width: 384, height: 384, fit: 'inside', withoutEnlargement: true }).jpeg({ quality: 88 }).toBuffer();
             b64 = buf.toString('base64');
             mime = 'image/jpeg';
           } catch {
@@ -159,16 +159,15 @@ async function executeStep(step, sharedPages, conversationContext) {
           }),
         });
       } catch (e) {
-        // Network fetch failed (e.g., llama overloaded after image) — retry text-only
+        // Network fetch failed (e.g., llama overloaded after image) — don't hammer it again, return graceful fallback directly
         if (imgAtts.length) {
-          console.warn('[LLM] vision fetch failed, retrying text-only:', e.message);
-          const fallbackMessages = messages.slice(0, -1);
-          fallbackMessages.push({ role: 'user', content: p.query || 'Describe the image.' });
-          response = await fetch(`${LLAMACPP_URL.replace(/\/$/, '')}/v1/chat/completions`, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ model: LLAMACPP_MODEL, messages: fallbackMessages, stream: false, temperature: 0.2 }),
-          });
+          console.warn('[LLM] vision network failed, returning direct fallback:', e.message);
+          text = "I wasn't able to view the image this time — the vision service was temporarily busy. If you can, try a slightly smaller image or ask me to describe it again in a moment, and I'll take another look.";
+          // Post-process and return early without second llama call
+          if (/^You can help the user\b/.test(text)) text = text.replace(/^You can help the user\b/, 'I can help you');
+          text = text.replace(/You can help the user by/g, 'I can help you by');
+          text = text.replace(/Your best action is to/g, 'My best action is to');
+          return { channel, output: { text }, screenshotBefore: null, screenshotAfter: null };
         } else throw e;
       }
       if (!response.ok) {
