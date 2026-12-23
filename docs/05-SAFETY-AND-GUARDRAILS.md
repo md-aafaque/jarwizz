@@ -77,7 +77,8 @@ The backend writes the description itself, from the payload, because the model's
 misleading. The step then runs with exactly the payload that was shown.
 
 **Spoken answers**: only a clear yes approves ("yes", "yeah, go ahead", "okay, do it"). Any "no", "don't", "stop"
-or "cancel" rejects. Everything else, such as "what does this do", is not an answer, and Jarwizz keeps listening.
+or "cancel" rejects, also right after a yes ("yes... wait, no"). Everything else, such as "what does this do", is not
+an answer, and Jarwizz keeps listening, for 20 seconds in all. After that, the approval waits for a click.
 `voice-service/tests/spoken_answers.json` lists the tested examples. Only the voice service listens, with Whisper on
 your computer. The dashboard doesn't use the browser's speech recognition, because Chrome sends that audio to Google.
 

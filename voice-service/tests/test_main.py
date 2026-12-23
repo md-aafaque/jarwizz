@@ -214,7 +214,8 @@ def test_an_approval_request_is_read_out_and_then_listened_for(monkeypatch):
         def recv(self):
             return next(self.messages, None) or (_ for _ in ()).throw(KeyboardInterrupt)
 
-    spoken, asked = [], queue.Queue()
+    spoken, asked, states = [], queue.Queue(), []
+    monkeypatch.setattr(main, "set_state", states.append)
     monkeypatch.setattr(main.websocket, "create_connection", lambda url: Socket())
     monkeypatch.setattr(main, "speak", lambda text, speed=None: spoken.append(text))
     monkeypatch.setattr(main, "listen_for_approval", asked.put)
@@ -222,23 +223,69 @@ def test_an_approval_request_is_read_out_and_then_listened_for(monkeypatch):
         main.ws_listener()
     assert spoken[0].startswith("I need your approval to delete C:\\notes.txt.")
     assert asked.get(timeout=30) == "42"
+    assert states[-1] == main.STATE_AWAITING_APPROVAL
+
+
+def test_a_click_ends_the_listening(monkeypatch):
+    messages = iter([json.dumps({"event": "step_approved", "data": {"step_id": step}}) for step in ("another one", "42")])
+    seen = []
+
+    class Socket:
+        def recv(self):
+            seen.append(main._asked_about)
+            return next(messages, None) or (_ for _ in ()).throw(KeyboardInterrupt)
+
+    monkeypatch.setattr(main.websocket, "create_connection", lambda url: Socket())
+    monkeypatch.setattr(main, "_asked_about", "42")
+    with pytest.raises(KeyboardInterrupt):
+        main.ws_listener()
+    assert seen == ["42", "42", None]
+    assert list(main.sentences(audio_queue(0.5, *[0] * 6), 1, wanted=lambda: main._asked_about == "42")) == []
+
+
+def test_sentences_are_split_at_pauses_and_none_is_missed():
+    said = audio_queue(*[0] * 9, 0.5, 0, 0.5, *[0] * 6, 0.3, *[0] * 8, 0.4)
+    assert [len(piece) // main.CHUNK_SIZE for piece in main.sentences(said, said.qsize() * 0.08)] == [3 + 3 + 6, 7, 2 + 1]
 
 
 @pytest.fixture
 def answer(monkeypatch):
-    """Returns what listen_for_approval does when it hears the given sentence every time it listens."""
-    def run(sentence):
-        decisions = []
-        monkeypatch.setattr(main.sd, "rec", lambda *args, **kwargs: np.ones((100, 1), dtype=np.float32))
+    """Returns what listen_for_approval does when it hears these sentences."""
+    def run(*sentences):
+        decisions, heard = [], iter(sentences)
+
+        class Microphone:
+            def __init__(self, callback, **options):
+                self.callback = callback
+
+            def __enter__(self):
+                for level in ([0.5] + [0] * 6) * len(sentences):
+                    self.callback(np.full((main.CHUNK_SIZE, 1), level, dtype=np.float32), main.CHUNK_SIZE, None, None)
+
+            def __exit__(self, *error):
+                pass
+
+        monkeypatch.setattr(main.sd, "InputStream", Microphone)
+        monkeypatch.setattr(main, "APPROVAL_SECONDS", len(sentences) * 7 * 0.08)
         monkeypatch.setattr(main.time, "sleep", lambda seconds: None)
         monkeypatch.setattr(main, "speak", lambda text, speed=None: None)
-        monkeypatch.setattr(main, "transcribe", lambda audio: (sentence, 1.0))
+        monkeypatch.setattr(main, "transcribe", lambda audio: (next(heard), 1.0))
         monkeypatch.setattr(main, "approve_step", lambda step: decisions.append("approved"))
         monkeypatch.setattr(main, "reject_step", lambda step: decisions.append("rejected"))
+        monkeypatch.setattr(main, "_asked_about", "42")
         main._tts_finished.set()
         main.listen_for_approval("42")
         return decisions
     return run
+
+
+def test_a_question_first_and_the_answer_after_it(answer):
+    assert answer("What does this do?", "Yes, go ahead.") == ["approved"]
+
+
+def test_a_no_right_after_the_yes_counts(answer):
+    assert answer("Yes.", "Wait, no!") == ["rejected"]
+    assert answer("Yes.", "Thank you.") == ["approved"]
 
 
 SPOKEN = json.loads((Path(__file__).parent / "spoken_answers.json").read_text(encoding="utf-8"))

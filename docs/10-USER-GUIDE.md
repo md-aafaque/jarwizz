@@ -67,7 +67,8 @@ send it. Click it again when you have finished speaking. It needs the voice serv
 ## 3. Approval gate (important)
 
 Any **irreversible** action — sending email, deleting a file, submitting a job application — pauses
-and asks for your approval. The voice assistant speaks the request and listens for **"yes"** / **"no"**.
+and asks for your approval. The voice assistant speaks the request and listens for **"yes"** / **"no"**
+for 20 seconds, also if you typed the command. After that, click.
 "Okay" on its own is not enough, and any "no", "don't" or "stop" rejects.
 In the dashboard, an approval modal shows every field that will be changed. Nothing irreversible
 happens without your explicit go-ahead.
