@@ -65,8 +65,10 @@ function getDb() {
 // ── Chats ──
 
 function listChats() {
+// Timestamps only have one-second precision, so rowid (insertion order) breaks ties
+
   const d = getDb();
-  return d.prepare('SELECT * FROM chats ORDER BY updated_at DESC').all();
+  return d.prepare('SELECT * FROM chats ORDER BY updated_at DESC, rowid DESC').all();
 }
 
 function createChat(title = 'New Chat') {
@@ -80,7 +82,7 @@ function getChat(id) {
   const d = getDb();
   const chat = d.prepare('SELECT * FROM chats WHERE id = ?').get(id);
   if (!chat) return null;
-  chat.messages = d.prepare('SELECT * FROM messages WHERE chat_id = ? ORDER BY created_at ASC').all(id);
+  chat.messages = d.prepare('SELECT * FROM messages WHERE chat_id = ? ORDER BY created_at, rowid').all(id);
   return chat;
 }
 
@@ -106,7 +108,7 @@ function addMessage(chatId, role, content, metadata = null) {
 
 function getRecentMessages(chatId, limit = 20) {
   const d = getDb();
-  return d.prepare('SELECT * FROM messages WHERE chat_id = ? ORDER BY created_at DESC LIMIT ?').all(chatId, limit).reverse();
+  return d.prepare('SELECT * FROM messages WHERE chat_id = ? ORDER BY created_at DESC, rowid DESC LIMIT ?').all(chatId, limit).reverse();
 }
 
 // ── Embeddings (opt-in sidecar, not the main vision LLM) ──
@@ -223,7 +225,7 @@ async function recallRelevant(query, topK = 3) {
 
 function getRecentTasks(limit = 10) {
   const d = getDb();
-  return d.prepare('SELECT * FROM task_history ORDER BY timestamp DESC LIMIT ?').all(limit);
+  return d.prepare('SELECT * FROM task_history ORDER BY timestamp DESC, rowid DESC LIMIT ?').all(limit);
 }
 
 // ── Job-seeker profile (Phase 10) ──
@@ -262,7 +264,7 @@ function addApplication(app) {
 
 function listApplications() {
   const d = getDb();
-  return d.prepare('SELECT * FROM applications ORDER BY submitted_at DESC').all();
+  return d.prepare('SELECT * FROM applications ORDER BY submitted_at DESC, rowid DESC').all();
 }
 
 function closeDb() {
