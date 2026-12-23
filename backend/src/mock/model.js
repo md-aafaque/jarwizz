@@ -29,7 +29,6 @@ const PLANS = [
 function mockReply(messages) {
   const last = messages[messages.length - 1].content;
   const prompt = typeof last === 'string' ? last : last.map(part => part.text || '').join(' ');
-  if (prompt.startsWith('Classify the user request')) return '{"tier":1,"needsVision":false,"needsTools":true,"needsVerify":false}';
   if (prompt.startsWith('You are helping a job-seeker')) {
     return 'Dear hiring team,\n\nI would like to apply for the Software Engineer role at Acme Corp. This letter was written in mock mode.\n\nKind regards';
   }
