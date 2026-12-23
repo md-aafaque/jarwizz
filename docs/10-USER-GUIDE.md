@@ -49,6 +49,9 @@ What you'll hear/see:
 - `[STEP] Completed` — each action as it runs.
 - Spoken reply — greetings, answers, and confirmations are spoken aloud.
 
+The microphone button in the dashboard writes what you say into the input, so you can check it before you
+send it. Click it again when you have finished speaking. It needs the voice service too.
+
 ### Example commands
 
 - "what is my name" → answers from your saved preferences (see §4).
