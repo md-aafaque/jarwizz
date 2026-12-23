@@ -74,7 +74,7 @@ test('a chat keeps its messages and takes its title from the first one', async (
 test('a chat takes one command at a time', async () => {
   const { body: chat } = await api('POST', '/chats', {});
   const from = jarwizz.events.length;
-  const first = api('POST', `/chats/${chat.id}/command`, { text: 'send the email' });
+  const first = api('POST', `/chats/${chat.id}/command`, { text: 'delete the file notes.txt' });
   const approval = await jarwizz.waitFor('pending_approval', from);
   assert.equal(approval.chat_id, chat.id);
   assert.equal((await api('POST', `/chats/${chat.id}/command`, { text: 'hello' })).status, 409);
@@ -103,7 +103,7 @@ test('a domain added to the whitelist stops asking', async () => {
   await api('POST', '/whitelist', { domain: 'docs.example.org' });
   assert.ok((await api('GET', '/whitelist')).body.includes('docs.example.org'));
   assert.equal((await jarwizz.command('open docs.example.org')).results[0].approval_status, 'auto');
-  assert.equal((await api('POST', '/whitelist', {})).status, 400);
+  for (const body of [{}, { domain: 'com' }]) assert.equal((await api('POST', '/whitelist', body)).status, 400);
 });
 
 test('an approved job application is written from the stored profile', async () => {

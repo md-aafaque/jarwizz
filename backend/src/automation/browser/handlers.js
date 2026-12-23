@@ -1,3 +1,5 @@
+const { NeedsApproval, permanentWord } = require('../../guardrails/classifier');
+const { hostOf, isOnDomain } = require('../../guardrails/whitelist');
 const { newPage, screenshot } = require('./playwrightRunner');
 
 const BROWSER_TIMEOUT = 15000;
@@ -6,8 +8,16 @@ const CLICK_TIMEOUT = 8000;
 // Disabled by default for speed; error screenshots are always kept.
 const TAKE_SCREENSHOTS = process.env.SCREENSHOTS === '1';
 
-function inferUrlFromPayload(payload) {
-  return payload.url || payload.target || null;
+// Typing here ends with Enter, because all it does is search
+const SEARCH_ENGINE = /^(?:www\.)?(?:google(?:\.[a-z]{2,3}){1,2}|bing\.com|duckduckgo\.com)$/;
+
+/** Opens the address unless the page is already on that site */
+async function visit(page, url, settleMs = 700) {
+  if (!url) return;
+  const host = hostOf(url);
+  if (host ? isOnDomain(page.url(), host.replace(/^www\./, '')) : page.url() === url) return;
+  await page.goto(url, { waitUntil: 'domcontentloaded', timeout: BROWSER_TIMEOUT });
+  await page.waitForTimeout(settleMs).catch(() => {}); // let the page's own scripts add their inputs and buttons
 }
 
 /** Repair model-generated selectors that would hang Playwright (unclosed brackets etc.) */
@@ -21,66 +31,56 @@ function sanitizeSelector(sel) {
 }
 
 /**
- * Smart click: tries CSS selector first, then getByText, then getByRole('link').
+ * Reads the real element just before the click, because the selector in the plan may hide what it
+ * is: "#b3" can be the button that deletes a repository.
  */
-async function smartClick(page, selectorStr) {
-  const sel = sanitizeSelector(selectorStr);
-  const hasRealSelector = sel && !sel.includes('""') && !sel.includes("''");
+async function checkClick(page, element) {
+  const { labels, isField, isLink, submits } = await element.evaluate((node) => {
+    const target = node.closest('a, button, input, select, textarea, [role=button]') || node;
+    const isField = target.matches('select, textarea, input:not([type=submit], [type=button], [type=image], [type=reset])');
+    return {
+      labels: [target.innerText, target.value, target.getAttribute('aria-label'), target.title, target.querySelector('img')?.alt, target.getAttribute('name'), target.id]
+        .map(label => String(label || '').trim().replace(/\s+/g, ' ')).filter(Boolean),
+      isField,
+      isLink: target.matches('a[href]:not([role=button])'),
+      submits: target.type === 'submit' && target.form?.method === 'post',
+    };
+  });
+  if (isField) return; // a click only puts the cursor there
+  // A long link is mostly a headline ("How to delete a branch"), so there only the first word counts
+  const word = permanentWord(...labels.map(label => (isLink && label.split(' ').length > 4 ? label.split(' ')[0] : label)));
+  const reason = (word && `it may be permanent ("${word}")`)
+    || (submits && 'it submits a form')
+    || (!isLink && !labels.length && 'the button has no label');
+  if (reason) throw new NeedsApproval(`Click "${(labels[0] || 'a button without a label').slice(0, 80)}" on ${hostOf(page.url()) || 'the page'}`, reason);
+}
 
-  // 1. Try CSS selector (only if valid)
-  if (hasRealSelector) {
+/** Clicks what the model most likely means: its CSS selector, else visible text, else a link with a word from the selector */
+async function smartClick(page, wanted, approved) {
+  const selector = sanitizeSelector(wanted);
+  const isSelector = selector && !selector.includes('""') && !selector.includes("''");
+  const words = isSelector ? wanted.replace(/[[\]'"=a-zA-Z-]*href[^\]]*\]?/g, ' ')
+    .split(/[^a-zA-Z]+/)
+    .filter(w => w.length > 3 && !['href', 'class', 'name', 'type', 'input', 'button', 'link'].includes(w.toLowerCase())) : [];
+  const attempts = [
+    ...(isSelector ? [() => page.locator(selector)] : []),
+    () => page.getByText(wanted, { exact: true }),
+    () => page.getByText(wanted),
+    () => page.getByRole('link', { name: wanted }),
+    ...words.slice(0, 3).map(word => () => page.getByRole('link', { name: word })),
+  ];
+  for (const find of attempts) {
     try {
-      const el = page.locator(sel).first();
-      if (await el.count() > 0) { await el.click({ timeout: CLICK_TIMEOUT }); return; }
-    } catch {}
-  }
-
-  // 2. Try getByText (exact)
-  try {
-    const el = page.getByText(selectorStr, { exact: true }).first();
-    if (await el.count() > 0) { await el.click({ timeout: CLICK_TIMEOUT }); return; }
-  } catch {}
-
-  // 3. Try getByText (partial)
-  try {
-    const el = page.getByText(selectorStr, { exact: false }).first();
-    if (await el.count() > 0) { await el.click({ timeout: CLICK_TIMEOUT }); return; }
-  } catch {}
-
-  // 4. Try getByRole('link')
-  try {
-    const el = page.getByRole('link', { name: selectorStr }).first();
-    if (await el.count() > 0) { await el.click({ timeout: CLICK_TIMEOUT }); return; }
-  } catch {}
-
-  // 5. Fallback: XPath text match (pre-checked so a miss doesn't block the full timeout)
-  try {
-    const el = page.locator(`xpath=//*[contains(text(), '${selectorStr.replace(/'/g, "")}')]`).first();
-    if (await el.count() > 0) { await el.click({ timeout: CLICK_TIMEOUT }); return; }
-  } catch {}
-
-  // 6. Last resort: if the selector looks like CSS the model guessed wrong,
-  // try any visible link containing meaningful text (e.g. "More information")
-  if (hasRealSelector) {
-    // Extract human words from a CSS-ish selector string
-    const words = selectorStr.replace(/[[\]'"=a-zA-Z-]*href[^\]]*\]?/g, ' ')
-      .replace(/[^a-zA-Z\s]/g, ' ')
-      .split(/\s+/)
-      .filter(w => w.length > 3 && !['href', 'class', 'name', 'type', 'input', 'button', 'link'].includes(w.toLowerCase()));
-    for (const word of words.slice(0, 3)) {
-      try {
-        const el = page.getByRole('link', { name: word }).first();
-        if (await el.count() > 0) { await el.click({ timeout: CLICK_TIMEOUT }); return; }
-      } catch {}
+      const element = find().first();
+      if (await element.count() === 0) continue;
+      if (!approved) await checkClick(page, element);
+      await element.click({ timeout: CLICK_TIMEOUT });
+      return;
+    } catch (err) {
+      if (err instanceof NeedsApproval) throw err;
     }
-    // Final fallback: first visible link with href that isn't nav/footer junk
-    try {
-      const el = page.locator('a[href]:visible').first();
-      if (await el.count() > 0) { await el.click({ timeout: CLICK_TIMEOUT }); return; }
-    } catch {}
   }
-
-  throw new Error(`Could not find clickable element matching "${selectorStr}"`);
+  throw new Error(`Could not find clickable element matching "${wanted}"`);
 }
 
 /**
@@ -152,7 +152,7 @@ async function smartType(page, selectorStr, text, timeout) {
   throw new Error(`Could not find input field${selectorStr ? ` matching "${selectorStr}"` : ''}`);
 }
 
-async function executeBrowserAction(actionType, payload, sharedPage) {
+async function executeBrowserAction(actionType, payload, sharedPage, approved = false) {
   const page = sharedPage || await newPage();
 
   const shot = async (label) => (TAKE_SCREENSHOTS ? await screenshot(page, label).catch(() => null) : null);
@@ -165,7 +165,7 @@ async function executeBrowserAction(actionType, payload, sharedPage) {
     switch (actionType) {
       case 'browser_open':
         screenshotBefore = await shot('before-open');
-        await page.goto(payload.url || payload.target, { waitUntil: 'domcontentloaded', timeout: BROWSER_TIMEOUT });
+        await page.goto(payload.url, { waitUntil: 'domcontentloaded', timeout: BROWSER_TIMEOUT });
         // Wait for JS to render interactive elements
         await page.waitForTimeout(700).catch(() => {});
         screenshotAfter = await shot('after-open');
@@ -173,14 +173,9 @@ async function executeBrowserAction(actionType, payload, sharedPage) {
         break;
 
       case 'browser_click': {
-        // Navigate if URL provided and page isn't already there
-        const url = inferUrlFromPayload(payload);
-        if (url && !page.url().includes(new URL(url).hostname)) {
-          await page.goto(url, { waitUntil: 'domcontentloaded', timeout: BROWSER_TIMEOUT });
-          await page.waitForTimeout(500).catch(() => {});
-        }
+        await visit(page, payload.url, 500);
         screenshotBefore = await shot('before-click');
-        await smartClick(page, payload.selector || payload.target);
+        await smartClick(page, payload.selector || payload.target, approved);
         await page.waitForLoadState('domcontentloaded').catch(() => {});
         screenshotAfter = await shot('after-click');
         output = { clicked: payload.selector || payload.target, url: page.url() };
@@ -188,19 +183,11 @@ async function executeBrowserAction(actionType, payload, sharedPage) {
       }
 
       case 'browser_type': {
-        const url = inferUrlFromPayload(payload);
-        if (url && !page.url().includes(new URL(url).hostname)) {
-          await page.goto(url, { waitUntil: 'domcontentloaded', timeout: BROWSER_TIMEOUT });
-          // Brief settle so page JS renders the input (Google loads textarea async)
-          await page.waitForTimeout(700).catch(() => {});
-        }
+        await visit(page, payload.url);
         screenshotBefore = await shot('before-type');
         await smartType(page, payload.selector || payload.target, payload.text || '', BROWSER_TIMEOUT);
 
-        // Auto-press Enter on search pages (Google, Bing, DuckDuckGo) to submit query
-        const curUrl = page.url().toLowerCase();
-        const isSearchPage = curUrl.includes('google.') || curUrl.includes('bing.com') || curUrl.includes('duckduckgo.');
-        if (isSearchPage) {
+        if (SEARCH_ENGINE.test(hostOf(page.url()))) {
           await page.keyboard.press('Enter');
           await page.waitForLoadState('domcontentloaded').catch(() => {});
         }
@@ -211,10 +198,7 @@ async function executeBrowserAction(actionType, payload, sharedPage) {
       }
 
       case 'browser_scroll': {
-        const url = inferUrlFromPayload(payload);
-        if (url && !page.url().includes(new URL(url).hostname)) {
-          await page.goto(url, { waitUntil: 'domcontentloaded', timeout: BROWSER_TIMEOUT });
-        }
+        await visit(page, payload.url, 0);
         screenshotBefore = await shot('before-scroll');
         await page.evaluate((direction) => {
           const px = direction === 'up' ? -400 : 400;
@@ -227,11 +211,7 @@ async function executeBrowserAction(actionType, payload, sharedPage) {
       }
 
       case 'browser_read': {
-        const url = inferUrlFromPayload(payload);
-        if (url && !page.url().includes(new URL(url).hostname)) {
-          await page.goto(url, { waitUntil: 'domcontentloaded', timeout: BROWSER_TIMEOUT });
-          await page.waitForTimeout(700).catch(() => {});
-        }
+        await visit(page, payload.url);
         screenshotBefore = await shot('before-read');
 
         let text = '';
@@ -276,7 +256,7 @@ async function executeBrowserAction(actionType, payload, sharedPage) {
     }
   } catch (err) {
     // Always capture an error screenshot for debugging
-    await screenshot(page, 'error').catch(() => null);
+    if (!(err instanceof NeedsApproval)) await screenshot(page, 'error').catch(() => null);
     throw err;
   }
 
