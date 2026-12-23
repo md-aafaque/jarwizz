@@ -67,32 +67,40 @@ function getDb() {
 
 // Timestamps only have one-second precision, so rowid (insertion order) breaks ties
 
+/** SQLite stores "2026-12-23 16:38:00" in UTC. Without the "Z", JavaScript takes that for local time. */
+function withTimeZone(row) {
+  for (const key of ['created_at', 'updated_at', 'timestamp', 'submitted_at']) {
+    if (/^\d{4}-\d\d-\d\d \d\d:\d\d:\d\d$/.test(row?.[key])) row[key] = `${row[key].replace(' ', 'T')}Z`;
+  }
+  return row;
+}
+
 // ── Chats ──
 
 function listChats() {
   const d = getDb();
-  return d.prepare('SELECT * FROM chats ORDER BY updated_at DESC, rowid DESC').all();
+  return d.prepare('SELECT * FROM chats ORDER BY updated_at DESC, rowid DESC').all().map(withTimeZone);
 }
 
 function createChat(title = 'New Chat') {
   const d = getDb();
   const id = randomUUID();
   d.prepare('INSERT INTO chats (id, title) VALUES (?, ?)').run(id, title);
-  return d.prepare('SELECT * FROM chats WHERE id = ?').get(id);
+  return withTimeZone(d.prepare('SELECT * FROM chats WHERE id = ?').get(id));
 }
 
 function getChat(id) {
   const d = getDb();
-  const chat = d.prepare('SELECT * FROM chats WHERE id = ?').get(id);
+  const chat = withTimeZone(d.prepare('SELECT * FROM chats WHERE id = ?').get(id));
   if (!chat) return null;
-  chat.messages = d.prepare('SELECT * FROM messages WHERE chat_id = ? ORDER BY created_at, rowid').all(id);
+  chat.messages = d.prepare('SELECT * FROM messages WHERE chat_id = ? ORDER BY created_at, rowid').all(id).map(withTimeZone);
   return chat;
 }
 
 function renameChat(id, title) {
   const d = getDb();
   d.prepare('UPDATE chats SET title = ?, updated_at = datetime(\'now\') WHERE id = ?').run(title, id);
-  return d.prepare('SELECT * FROM chats WHERE id = ?').get(id);
+  return withTimeZone(d.prepare('SELECT * FROM chats WHERE id = ?').get(id));
 }
 
 function deleteChat(id) {
@@ -106,12 +114,12 @@ function addMessage(chatId, role, content, metadata = null) {
   const id = randomUUID();
   d.prepare('INSERT INTO messages (id, chat_id, role, content, metadata) VALUES (?, ?, ?, ?, ?)').run(id, chatId, role, content, metadata ? JSON.stringify(metadata) : null);
   d.prepare('UPDATE chats SET updated_at = datetime(\'now\') WHERE id = ?').run(chatId);
-  return d.prepare('SELECT * FROM messages WHERE id = ?').get(id);
+  return withTimeZone(d.prepare('SELECT * FROM messages WHERE id = ?').get(id));
 }
 
 function getRecentMessages(chatId, limit = 20) {
   const d = getDb();
-  return d.prepare('SELECT * FROM messages WHERE chat_id = ? ORDER BY created_at DESC, rowid DESC LIMIT ?').all(chatId, limit).reverse();
+  return d.prepare('SELECT * FROM messages WHERE chat_id = ? ORDER BY created_at DESC, rowid DESC LIMIT ?').all(chatId, limit).reverse().map(withTimeZone);
 }
 
 // ── Embeddings (opt-in sidecar, not the main vision LLM) ──
@@ -226,7 +234,7 @@ async function recallRelevant(query, topK = 3) {
 
 function getRecentTasks(limit = 10) {
   const d = getDb();
-  return d.prepare('SELECT * FROM task_history ORDER BY timestamp DESC, rowid DESC LIMIT ?').all(limit);
+  return d.prepare('SELECT * FROM task_history ORDER BY timestamp DESC, rowid DESC LIMIT ?').all(limit).map(withTimeZone);
 }
 
 // ── Job-seeker profile (Phase 10) ──
@@ -265,7 +273,7 @@ function addApplication(app) {
 
 function listApplications() {
   const d = getDb();
-  return d.prepare('SELECT * FROM applications ORDER BY submitted_at DESC, rowid DESC').all();
+  return d.prepare('SELECT * FROM applications ORDER BY submitted_at DESC, rowid DESC').all().map(withTimeZone);
 }
 
 function closeDb() {
