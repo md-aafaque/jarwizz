@@ -83,6 +83,12 @@ def test_transcribe_joins_segments_and_retries_without_voice_detection(monkeypat
     monkeypatch.setattr(main, "_whisper_model", Whisper())
     assert main.transcribe(np.zeros(10)) == ("open notepad", 1.0)
     assert len(calls) == 2
+    assert calls[0]["initial_prompt"] == main.STT_SAMPLE
+
+
+def test_whisper_may_repeat_its_sample_text_without_doing_harm():
+    assert not main.is_stop_phrase(main.STT_SAMPLE)
+    assert main.spoken_answer(main.STT_SAMPLE) is None
 
 
 def test_dictation_endpoint_transcribes_posted_audio(monkeypatch):
