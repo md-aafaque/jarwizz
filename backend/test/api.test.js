@@ -28,6 +28,21 @@ test('preferences can be set, read, listed and removed', async () => {
   assert.equal((await api('POST', '/preferences', { key: 'x' })).status, 400);
 });
 
+test('every stored time says that it is UTC', async () => {
+  // The dashboard shows them and sorts by them. Otherwise, a new question lands above the old ones west of London.
+  const { body: created } = await api('POST', '/chats', { title: 'Times' });
+  await api('POST', `/chats/${created.id}/command`, { text: 'open notepad' });
+  const { body: chat } = await api('GET', `/chats/${created.id}`);
+  const { body: renamed } = await api('PATCH', `/chats/${created.id}`, { title: 'Renamed' });
+  const { body: [listed] } = await api('GET', '/chats');
+  const { body: [task] } = await api('GET', '/memory/history?limit=1');
+  assert.equal(chat.messages.length, 2);
+  for (const time of [created.created_at, renamed.updated_at, listed.updated_at, task.timestamp, ...chat.messages.map(m => m.created_at)]) {
+    assert.match(time, /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$/);
+    assert.ok(Math.abs(Date.now() - new Date(time)) < 60_000, time);
+  }
+});
+
 test('stored facts about the user reach the model that answers', async () => {
   await api('POST', '/preferences', { key: 'favourite_colour', value: 'teal' });
   await jarwizz.command('which colour do I like most');
