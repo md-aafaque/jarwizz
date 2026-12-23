@@ -416,13 +416,9 @@ async function generatePlan(commandText, memoryContext = '', conversationContext
     } catch {
       // Fix common model JSON errors: unescaped quotes in CSS selectors
       // e.g. {"selector":"input[name="q"]} → {"selector":"input[name='q']}
-      let fixed = content
-        .replace(/"selector"\s*:\s*"([^"]*?)"/gs, (_, val) => {
-          return `"selector": "${val.replace(/(?<=[=\[])"|"(?=[\]])/g, "'")}"`;
-        })
-        .replace(/"target"\s*:\s*"([^"]*?)"/gs, (_, val) => {
-          return `"target": "${val.replace(/(?<=[=\[])"|"(?=[\]])/g, "'")}"`;
-        });
+      // (the value ends at the first quote followed by a comma or closing brace)
+      let fixed = content.replace(/"(selector|target)"\s*:\s*"(.*?)"(?=\s*[,}])/gs,
+        (_, key, value) => `"${key}": "${value.replace(/\\?"/g, "'")}"`);
 
       // Also try: extract JSON from markdown code blocks
       const jsonMatch = fixed.match(/```(?:json)?\s*([\s\S]*?)```/);
