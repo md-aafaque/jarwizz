@@ -188,20 +188,9 @@ npm install playwright
 npx playwright install
 ```
 
-Smoke test — `test-playwright.js`:
-```javascript
-const { chromium } = require('playwright');
-(async () => {
-  const browser = await chromium.launch({ headless: false });
-  const page = await browser.newPage();
-  await page.goto('https://example.com');
-  console.log(await page.title());
-  await browser.close();
-})();
-```
-```bash
-node test-playwright.js
-```
+Repeat `npx playwright install` whenever `npm install` updates Playwright: each version needs its own browser build.
+
+Check it with `npm test`, which includes the browser actions (see §10).
 
 ## 4. Local memory / vector store
 
@@ -245,7 +234,7 @@ Wire read/draft first, send-after-confirm second.
 cd ../voice-service
 python3 -m venv venv
 source venv/bin/activate   # Windows: venv\Scripts\activate
-pip install faster-whisper piper-tts sounddevice numpy websocket-client pynput
+pip install -r requirements.txt
 ```
 
 ### Download the voice
@@ -261,58 +250,28 @@ To use another voice, add its two lines to `voices.txt` or drop its `.onnx` and 
 `voice-service/tts/models/`, then set `JARWIZZ_VOICE` to the `.onnx` file name.
 
 ### Wake word — openWakeWord (recommended default: fully open-source, free forever, no account)
-```bash
-pip install openwakeword
-```
-Note: Picovoice/Porcupine's personal free tier was discontinued in mid-2026 (it's now a 7-day trial gated behind a company email, aimed at product teams evaluating a paid plan) — don't build against it. openWakeWord has no account, no time limit, and no usage cap, so it's the right free/local default for this project.
+It is already in `requirements.txt`. Note: Picovoice/Porcupine's personal free tier was discontinued in mid-2026 (it's now a 7-day trial gated behind a company email, aimed at product teams evaluating a paid plan) — don't build against it. openWakeWord has no account, no time limit, and no usage cap, so it's the right free/local default for this project.
 
 1. Start by testing with one of openWakeWord's built-in pretrained models (e.g. "hey jarvis") to validate your mic → wake-word → recording pipeline works before training anything custom.
 2. Once that works, use openWakeWord's training notebook (runs locally or in a free Colab notebook) to generate a custom "Jarwizz" model — it synthesizes training audio via TTS + noise augmentation, so you don't need to record hundreds of samples yourself.
 3. Drop the resulting model file into `voice-service/wakeword/`.
 
-### Test the mic pipeline
-Create `voice-service/test_mic.py`:
-```python
-import sounddevice as sd
-import numpy as np
-
-duration = 3
-print("Recording 3 seconds...")
-audio = sd.rec(int(duration * 16000), samplerate=16000, channels=1, dtype='float32')
-sd.wait()
-print("Done. Max amplitude:", np.max(np.abs(audio)))
-```
+### Test speech and audio
 ```bash
-python3 test_mic.py
+pip install -r requirements-dev.txt
+pytest -m models        # Piper speaks, Whisper transcribes it, the wake word model loads (no audio hardware)
+pytest -m manual -s     # microphone, speakers and wake word, with you in front of them
 ```
-A non-zero max amplitude confirms the mic is being captured correctly.
-
-### Test faster-whisper
-```python
-from faster_whisper import WhisperModel
-model = WhisperModel("base", device="cpu")  # use "cuda" if you have a GPU
-segments, info = model.transcribe("path_to_a_test_wav_file.wav")
-for s in segments:
-    print(s.text)
-```
-
-### Test Piper TTS
-```bash
-echo "Jarwizz is online." | piper --model voice-service/tts/models/en_US-bryce-medium.onnx --output_file test.wav
-```
-Play `test.wav` to confirm audio output works.
 
 ## 7. Verify each pillar independently before wiring together
 
 1. llama.cpp server health + Vulkan offload confirmed and `curl` to `LLAMACPP_URL/v1/chat/completions` returns text for **both** a text-only prompt and an image+prompt (vision) call with reasonable latency → model runtime OK. If Vulkan is not active or either call fails/slow, do not proceed — revisit the build/model choice (see §1c and `07-IMPLEMENTATION-PLAN.md` Phase 0.5).
-2. `node test-playwright.js` opens a browser and navigates → automation OK.
+2. `npm test` in `backend/` passes → automation OK.
 3. Express server on port 4000 responds to `/health` → backend OK.
-4. `test_mic.py` shows non-zero amplitude → mic capture OK.
-5. Wake-word script detects "Jarwizz" reliably in a quiet room → wake word OK.
-6. faster-whisper transcribes a test phrase correctly → STT OK.
-7. Piper produces audible speech → TTS OK.
+4. `pytest -m manual -s` in `voice-service/` passes → microphone, speakers and wake word OK.
+5. `pytest -m models` passes → STT and TTS OK.
 
-Only once all seven pass independently should orchestration wiring begin — see `07-IMPLEMENTATION-PLAN.md` Phase 1 (and Phase 0.5 validation before it).
+Only once all five pass independently should orchestration wiring begin — see `07-IMPLEMENTATION-PLAN.md` Phase 1 (and Phase 0.5 validation before it).
 
 ## 8. When you add a cloud API later
 
@@ -433,8 +392,7 @@ for Python 3.14, which is what Arch ships as `python3`. Pin the venv to 3.12:
 ```bash
 cd voice-service
 uv venv --python 3.12 venv
-VIRTUAL_ENV=venv uv pip install faster-whisper piper-tts sounddevice numpy \
-                                openwakeword pynput websocket-client evdev
+VIRTUAL_ENV=venv uv pip install -r requirements.txt
 ```
 Piper voice models are not committed. Run `./scripts/download-voices.sh` once, or let
 `start-jarwizz.sh --voice` do it (see §6).
@@ -469,3 +427,20 @@ Two things that make those panes actually useful, both easy to get wrong:
 > before exit" if it receives SIGTERM mid-request, still holding all its VRAM.
 > `stop-jarwizz.sh` escalates to SIGKILL after ~3s, which clears it; a bare
 > `kill <pid>` may not.
+
+---
+
+## 10. Tests and mock mode
+
+| What | Command | Needs |
+|---|---|---|
+| Backend | `npm test` in `backend/` | Node 22+, and Chrome or `npx playwright install chromium` |
+| Voice service | `pytest` in `voice-service/` | `pip install -r requirements-dev.txt` |
+| Speech models | `pytest -m models` | `requirements.txt` and the Piper voice; Whisper downloads on first use |
+| Audio hardware | `pytest -m manual -s` | microphone, speakers and you |
+
+The first two run in CI on every pull request. They need no model server, Gmail account, microphone or speakers.
+
+`npm run mock` in `backend/` starts the whole backend in mock mode: the model, browser, desktop and Gmail are
+fake, `backend/.env` is ignored, and all data goes to a temporary folder. Approvals, chats and the dashboard work
+as usual, so it is a safe way to try the interface.

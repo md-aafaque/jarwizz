@@ -360,4 +360,13 @@ function resolveSafePath(filePath) {
   return abs;
 }
 
-module.exports = { takeScreenshot, readScreen, openApp, desktopClick, desktopType, createFile, deleteFile };
+const actions = { takeScreenshot, readScreen, openApp, desktopClick, desktopType, createFile, deleteFile };
+
+// Mock mode must never touch the machine, even if a step slips past the faked actions
+if (require('../../config').MOCK) {
+  for (const name of Object.keys(actions)) {
+    actions[name] = async () => { throw new Error(`${name} is disabled in mock mode`); };
+  }
+}
+
+module.exports = { ...actions, resolveSafePath };

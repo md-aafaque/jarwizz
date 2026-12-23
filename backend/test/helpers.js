@@ -1,0 +1,54 @@
+/**
+ * Runs the real server in mock mode on a free port. node --test gives every test file its own
+ * process, so each file gets its own server and its own throwaway data folder.
+ */
+process.env.JARWIZZ_MOCK = '1';
+delete process.env.JARWIZZ_DATA_DIR; // always a fresh throwaway folder
+const { once } = require('node:events');
+const WebSocket = require('ws');
+const { start, stop } = require('../src/server');
+const { performed } = require('../src/mock/actions');
+
+// The server logs every step; set DEBUG=1 to see it
+if (!process.env.DEBUG) console.log = console.warn = console.error = () => {};
+
+async function startBackend() {
+  const { port, mockModel } = await start(0);
+  const base = `http://127.0.0.1:${port}`;
+  const ws = new WebSocket(`ws://127.0.0.1:${port}/ws`);
+  const events = [];
+  ws.on('message', (raw) => { events.push(JSON.parse(raw)); ws.emit('recorded'); });
+  await once(ws, 'open');
+
+  async function request(method, path, body) {
+    const json = body && { headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) };
+    const res = await fetch(base + path, { method, ...json });
+    return { status: res.status, body: await res.json() };
+  }
+
+  /** Data of the first `name` event recorded at position `from` or later. */
+  async function waitFor(name, from = 0) {
+    const signal = AbortSignal.timeout(5000);
+    for (;;) {
+      const found = events.slice(from).find(e => e.event === name);
+      if (found) return found.data;
+      await once(ws, 'recorded', { signal });
+    }
+  }
+
+  const command = async (text) => (await request('POST', '/command', { text })).body;
+
+  /** Sends a command that is expected to pause; `done` resolves once the plan ends. */
+  async function commandUntilApproval(text) {
+    const from = events.length;
+    const done = command(text);
+    return { approval: await waitFor('pending_approval', from), done };
+  }
+
+  return { base, port, model: mockModel, request, command, commandUntilApproval, waitFor, events, performed };
+}
+
+/** JSON plan, as the model would return it */
+const plan = (...steps) => JSON.stringify({ steps });
+
+module.exports = { startBackend, stop, plan };

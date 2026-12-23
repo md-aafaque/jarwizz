@@ -5,12 +5,12 @@ const path = require('path');
 const fs = require('fs');
 const { randomUUID } = require('crypto');
 const { WebSocketServer } = require('ws');
-require('dotenv').config();
+const { MOCK, TEMP_DIR, DATA_DIR } = require('./config'); // also loads .env, so it comes before the modules below
 
 const { generatePlan } = require('./model/llamacppClient');
 const { requestStop, runPlan, approveStep, rejectStep, cancelPendingApprovals, shutdown } = require('./orchestrator/taskRunner');
 const { readLogs } = require('./guardrails/logger');
-const { isWhitelisted, addToWhitelist, loadWhitelist } = require('./guardrails/whitelist');
+const { addToWhitelist, loadWhitelist } = require('./guardrails/whitelist');
 const { initGmail, getAuthUrl, completeAuth, isMockMode } = require('./integrations/gmail/client');
 const { setPreference, getPreference, getAllPreferences, deletePreference, getRecentTasks, closeDb, listChats, createChat, getChat, renameChat, deleteChat, addMessage, getRecentMessages, getJobProfile, setJobProfile, listApplications } = require('./memory/store');
 
@@ -38,7 +38,6 @@ function buildReply(_reply, results) {
   return null;
 }
 
-const PORT = process.env.PORT || 4000;
 const server = http.createServer(app);
 const wss = new WebSocketServer({ server, path: '/ws' });
 
@@ -75,10 +74,10 @@ function broadcast(event, data) {
 }
 
 app.get('/health', (req, res) => {
-  res.json({ status: 'ok', service: 'jarwizz-backend', gmail: isMockMode() ? 'mock' : 'connected' });
+  res.json({ status: 'ok', service: 'jarwizz-backend', gmail: isMockMode() ? 'mock' : 'connected', mock: MOCK });
 });
 
-const UPLOAD_DIR = path.join(__dirname, '..', 'uploads');
+const UPLOAD_DIR = path.join(DATA_DIR, 'uploads');
 fs.mkdirSync(UPLOAD_DIR, { recursive: true });
 app.post('/upload', (req, res) => {
   const attachments = Array.isArray(req.body.attachments) ? req.body.attachments : [];
@@ -323,7 +322,7 @@ app.post('/chats/:id/command', async (req, res) => {
     const hasImageHistory = historyImages.some(a => (a.type || '').startsWith('image/'));
     const lowerForClassify = text.toLowerCase();
     const hasImage = hasImageNow || (hasImageHistory && lowerForClassify.includes('previous') && lowerForClassify.includes('image'));
-    const classification = await classifyComplexity(text, hasImage, history.length);
+    const classification = await classifyComplexity(text, hasImage);
     console.log(`[CLASSIFY] tier=${classification.tier} vision=${classification.needsVision} tools=${classification.needsTools} verify=${classification.needsVerify}`);
     // Tier 0 direct chat already handled via generatePlan's greeting shortcut, but list prompts is Tier 0 with direct recall
     // Direct memory recall for pure list queries and "what did I just ask" — bypass LLM which hallucinates no-access
@@ -392,14 +391,44 @@ app.post('/chats/:id/command', async (req, res) => {
   }
 });
 
-initGmail();
-
 // ── Static: serve screenshots ──
-app.use('/screenshots', express.static(path.join(__dirname, '..', 'screenshots')));
+app.use('/screenshots', express.static(path.join(DATA_DIR, 'screenshots')));
 
-server.listen(PORT, () => {
-  console.log(`Jarwizz backend running on port ${PORT}`);
-});
+let mockModel = null;
 
-process.on('SIGINT', async () => { closeDb(); await shutdown(); process.exit(0); });
-process.on('SIGTERM', async () => { closeDb(); await shutdown(); process.exit(0); });
+/** Start listening (port 0 picks a free one). Resolves with the port and, in mock mode, the fake model. */
+async function start(port = process.env.PORT || 4000) {
+  if (MOCK) {
+    mockModel = await require('./mock/model').startMockModel();
+    process.env.LLAMACPP_URL = mockModel.url;
+  }
+  await initGmail();
+  await new Promise((resolve, reject) => {
+    server.once('error', reject);
+    server.listen(port, resolve);
+  });
+  return { port: server.address().port, mockModel };
+}
+
+async function stop() {
+  requestStop();
+  for (const client of clients) client.terminate();
+  server.closeAllConnections();
+  server.close();
+  if (mockModel) mockModel.close();
+  await shutdown();
+  closeDb();
+  if (TEMP_DIR) fs.rmSync(TEMP_DIR, { recursive: true, force: true });
+}
+
+if (require.main === module) {
+  start().then(({ port }) => {
+    console.log(`Jarwizz backend running on port ${port}${MOCK ? ` in MOCK mode (nothing is real, data in ${DATA_DIR})` : ''}`);
+  }).catch((err) => {
+    console.error(`[ERROR] Could not start: ${err.message}`);
+    process.exit(1);
+  });
+  for (const signal of ['SIGINT', 'SIGTERM']) process.on(signal, async () => { await stop(); process.exit(0); });
+}
+
+module.exports = { start, stop };
