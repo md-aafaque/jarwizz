@@ -75,4 +75,4 @@ jobs:
       - run: npm run lint
         working-directory: frontend
       - name: Lint the backend
-        run: frontend/node_modules/.bin/oxlint --deny-warnings backend/src backend/test
+        run: frontend/node_modules/.bin/oxlint --deny-warnings backend/src backend/test backend/eval

@@ -16,6 +16,7 @@ locally-run personal AI assistant.
 | 9 | `09-MIGRATION-NOTES.md` | Historical record of the Ollama → llama.cpp migration. |
 | 10 | `10-USER-GUIDE.md` | Day-to-day operation: starting services, voice commands, approvals, troubleshooting. |
 | 11 | `11-PRO-UI-PLAN.md` | Approved plan for the three-layer UI (orb / dashboard / approval gateway). |
+| 12 | `12-EVALUATION.md` | How well the local model plans, measured on 90 labelled commands, and how to repeat it. |
 
 Supporting material: `phase-0.5-validation.md` records the model-runtime
 validation results for the original development machine.
