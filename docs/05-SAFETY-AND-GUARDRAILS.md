@@ -138,9 +138,9 @@ computer can still use it.
 
 ## 6. Kill switch
 
-- **Voice**: "Jarwizz, stop" is recognized as a priority phrase, always armed, independent of the normal wake-word flow — halts any in-progress task instantly.
-- **UI**: a permanently visible "Stop all tasks" button in the top bar, same effect.
-- On trigger: cancel every later step and every waiting approval, also while the model is still planning (an action that is already running finishes), log the interruption, orb returns to idle, TTS confirms: "Stopped."
+- **Voice**: say "Hey Jarvis" or hold Ctrl+Shift, then "stop". This also works while a command runs or waits for approval, and with the keys even while Jarwizz talks. It takes about 4 seconds, because Whisper has to understand it first. Any command with "stop", "halt", "cancel" or "never mind" in it counts.
+- **UI**: a permanently visible "Stop" button in the top bar, same effect.
+- On trigger: cancel every later step and every waiting approval, also while the model is still planning (an action that is already running finishes), log the interruption, orb returns to idle. After a spoken stop, Jarwizz says "Stopped.", but only once the backend has confirmed it.
 - Build this in Phase 1 of implementation — not an afterthought, it's foundational.
 
 ## 7. Task replay

@@ -60,6 +60,8 @@ flowchart TB
 | Irreversible | send an email, delete a file, click "Buy" or "Delete", do anything on a website that is not on your whitelist | your yes, by click or by voice |
 | Refused | delete a drive, your home folder or Jarwizz itself | it never runs |
 
+The **Stop** button cancels everything that hasn't run yet, also what waits for your yes. You can also say "stop", but that takes about 4 seconds, because Whisper has to understand it first.
+
 The rules are plain code in [`classifier.js`](backend/src/guardrails/classifier.js). They look at what a step does, not at what the model calls it, and read the label of a button just before clicking it. 17 ways around the approval that used to work are now tests in [`bypass.test.js`](backend/test/bypass.test.js). More in [docs/05](docs/05-SAFETY-AND-GUARDRAILS.md).
 
 ## How well it works
