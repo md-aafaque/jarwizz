@@ -1,6 +1,7 @@
 const fs = require('fs');
 const path = require('path');
 const { google } = require('googleapis');
+const { MOCK } = require('../../config');
 
 const SECRETS_DIR = path.join(__dirname, '..', '..', '..', 'secrets');
 const CREDENTIALS_PATH = path.join(SECRETS_DIR, 'credentials.json');
@@ -14,7 +15,9 @@ let mockMode = false;
  * Initialize Gmail client. Falls back to mock mode if no credentials.
  */
 async function initGmail() {
-  if (fs.existsSync(CREDENTIALS_PATH)) {
+  if (MOCK) {
+    mockMode = true; // even if real credentials are present
+  } else if (fs.existsSync(CREDENTIALS_PATH)) {
     const creds = JSON.parse(fs.readFileSync(CREDENTIALS_PATH, 'utf-8'));
     const { client_id, client_secret } = creds.installed || creds.web || {};
     oauth2Client = new google.auth.OAuth2(client_id, client_secret, 'urn:ietf:wg:oauth:2.0:oob');

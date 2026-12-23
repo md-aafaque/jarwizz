@@ -2,7 +2,9 @@ const fs = require('fs');
 const path = require('path');
 const { randomUUID } = require('crypto');
 
-const LOG_FILE = path.join(__dirname, '..', '..', 'logs.jsonl');
+const { DATA_DIR } = require('../config');
+
+const LOG_FILE = path.join(DATA_DIR, 'logs.jsonl');
 
 /**
  * Append a single action log entry to logs.jsonl (append-only).

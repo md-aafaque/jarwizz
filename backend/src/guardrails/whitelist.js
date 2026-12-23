@@ -1,7 +1,5 @@
-const path = require('path');
 const fs = require('fs');
-
-const WHITELIST_FILE = path.join(__dirname, '..', '..', '..', 'whitelist.json');
+const { WHITELIST_FILE } = require('../config');
 
 const DEFAULT_WHITELIST = [
   'example.com',

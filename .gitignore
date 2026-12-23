@@ -1,6 +1,12 @@
 node_modules/
 .env
+.env.*
+!.env.example
 secrets/
+# Google OAuth files, wherever they are saved
+credentials*.json
+client_secret*.json
+token*.json
 dist/
 __pycache__/
 venv/
@@ -8,9 +14,9 @@ venv/
 *.log
 logs.jsonl
 backend/screenshots/
-backend/memory.db
-backend/memory.db-shm
-backend/memory.db-wal
+*.db
+*.db-shm
+*.db-wal
 backend/memory-embeddings.jsonl
 .run/
 backend/uploads/

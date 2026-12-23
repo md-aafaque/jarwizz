@@ -2,7 +2,10 @@ const Database = require('better-sqlite3');
 const path = require('path');
 const { randomUUID } = require('crypto');
 
-const DB_PATH = path.join(__dirname, '..', '..', 'memory.db');
+const { DATA_DIR } = require('../config');
+
+const DB_PATH = path.join(DATA_DIR, 'memory.db');
+const EMBEDDINGS_FILE = path.join(DATA_DIR, 'memory-embeddings.jsonl');
 // Embeddings are opt-in and separate from the main LLM (llama.cpp + Qwen3-VL).
 // Uses an embedding sidecar if configured; defaults to localhost:11434 for
 // backwards compat with older Ollama-based setups, but main planning runs on LLAMACPP_URL.
@@ -62,11 +65,13 @@ function getDb() {
   return db;
 }
 
+// Timestamps only have one-second precision, so rowid (insertion order) breaks ties
+
 // ── Chats ──
 
 function listChats() {
   const d = getDb();
-  return d.prepare('SELECT * FROM chats ORDER BY updated_at DESC').all();
+  return d.prepare('SELECT * FROM chats ORDER BY updated_at DESC, rowid DESC').all();
 }
 
 function createChat(title = 'New Chat') {
@@ -80,7 +85,7 @@ function getChat(id) {
   const d = getDb();
   const chat = d.prepare('SELECT * FROM chats WHERE id = ?').get(id);
   if (!chat) return null;
-  chat.messages = d.prepare('SELECT * FROM messages WHERE chat_id = ? ORDER BY created_at ASC').all(id);
+  chat.messages = d.prepare('SELECT * FROM messages WHERE chat_id = ? ORDER BY created_at, rowid').all(id);
   return chat;
 }
 
@@ -106,7 +111,7 @@ function addMessage(chatId, role, content, metadata = null) {
 
 function getRecentMessages(chatId, limit = 20) {
   const d = getDb();
-  return d.prepare('SELECT * FROM messages WHERE chat_id = ? ORDER BY created_at DESC LIMIT ?').all(chatId, limit).reverse();
+  return d.prepare('SELECT * FROM messages WHERE chat_id = ? ORDER BY created_at DESC, rowid DESC LIMIT ?').all(chatId, limit).reverse();
 }
 
 // ── Embeddings (opt-in sidecar, not the main vision LLM) ──
@@ -163,9 +168,8 @@ async function storeTaskHistory(command, results) {
   if (process.env.JARWIZZ_SEMANTIC_MEMORY === '1') {
     try {
       const embedding = await getEmbedding(command + ' ' + summary);
-      const embeddingPath = path.join(__dirname, '..', '..', 'memory-embeddings.jsonl');
       const fs = require('fs');
-      fs.appendFileSync(embeddingPath, JSON.stringify({ task_id: taskId, text: command, summary, embedding }) + '\n');
+      fs.appendFileSync(EMBEDDINGS_FILE, JSON.stringify({ task_id: taskId, text: command, summary, embedding }) + '\n');
     } catch (err) {
       console.warn('[MEMORY] Embedding store failed:', err.message);
     }
@@ -189,19 +193,18 @@ function cosineSimilarity(a, b) {
 
 async function recallRelevant(query, topK = 3) {
   const fs = require('fs');
-  const embeddingPath = path.join(__dirname, '..', '..', 'memory-embeddings.jsonl');
 
   // Also check preferences for context
   const prefs = getAllPreferences();
   const prefContext = prefs.map(p => `${p.key}: ${p.value}`).join('\n');
 
-  if (!fs.existsSync(embeddingPath)) {
+  if (!fs.existsSync(EMBEDDINGS_FILE)) {
     return { memories: [], preferences: prefContext };
   }
 
   try {
     const queryEmbedding = await getEmbedding(query);
-    const lines = fs.readFileSync(embeddingPath, 'utf-8').split('\n').filter(Boolean);
+    const lines = fs.readFileSync(EMBEDDINGS_FILE, 'utf-8').split('\n').filter(Boolean);
     const entries = lines.map(l => {
       try { return JSON.parse(l); } catch { return null; }
     }).filter(Boolean);
@@ -223,7 +226,7 @@ async function recallRelevant(query, topK = 3) {
 
 function getRecentTasks(limit = 10) {
   const d = getDb();
-  return d.prepare('SELECT * FROM task_history ORDER BY timestamp DESC LIMIT ?').all(limit);
+  return d.prepare('SELECT * FROM task_history ORDER BY timestamp DESC, rowid DESC LIMIT ?').all(limit);
 }
 
 // ── Job-seeker profile (Phase 10) ──
@@ -262,7 +265,7 @@ function addApplication(app) {
 
 function listApplications() {
   const d = getDb();
-  return d.prepare('SELECT * FROM applications ORDER BY submitted_at DESC').all();
+  return d.prepare('SELECT * FROM applications ORDER BY submitted_at DESC, rowid DESC').all();
 }
 
 function closeDb() {

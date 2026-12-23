@@ -1,6 +1,7 @@
 const { recallRelevant } = require('../memory/store');
 
-const LLAMACPP_URL = process.env.LLAMACPP_URL || 'http://127.0.0.1:8080';
+// Read on every call: mock mode sets the address after this file is loaded
+const llamaUrl = () => (process.env.LLAMACPP_URL || 'http://127.0.0.1:8080').replace(/\/$/, '');
 // Label sent in the "model" field — llama.cpp serves whatever GGUF it was
 // started with and ignores this, so it stays deliberately generic. Set
 // LLAMACPP_MODEL in backend/.env if you want it to match your actual model.
@@ -169,7 +170,7 @@ function buildJobPlan(cmd) {
 }
 
 async function callLlamaCpp(messages, extra = {}) {
-  const url = `${LLAMACPP_URL.replace(/\/$/, '')}/v1/chat/completions`;
+  const url = `${llamaUrl()}/v1/chat/completions`;
   const body = {
     model: LLAMACPP_MODEL,
     messages,
@@ -243,7 +244,7 @@ async function completeJson(messages, opts = {}) {
  * Returns { tier:0-3, needsVision, needsTools, needsVerify } in ~80-120ms.
  * Tier 0: chat (no tools), 1: single tool, 2: multi-step, 3: verify/retry.
  */
-async function classifyComplexity(text, hasImage, historyLen) {
+async function classifyComplexity(text, hasImage) {
   const lower = text.toLowerCase().trim();
   // Regex fast path (no LLM) for obvious cases
   if (/^(hi|hello|hey|thanks|thank you|bye|goodbye)\b/.test(lower) && lower.split(/\s+/).length <= 4) {
@@ -281,8 +282,6 @@ async function classifyComplexity(text, hasImage, historyLen) {
 async function generatePlan(commandText, memoryContext = '', conversationContext = '', attachments = []) {
   const lowerCmd = commandText.toLowerCase().trim();
   const { randomUUID } = require('crypto');
-  const fs = require('fs');
-  const path = require('path');
   const sid = () => randomUUID();
 
   const replyStep = (text, description = 'Respond to user') => ({
@@ -416,13 +415,9 @@ async function generatePlan(commandText, memoryContext = '', conversationContext
     } catch {
       // Fix common model JSON errors: unescaped quotes in CSS selectors
       // e.g. {"selector":"input[name="q"]} → {"selector":"input[name='q']}
-      let fixed = content
-        .replace(/"selector"\s*:\s*"([^"]*?)"/gs, (_, val) => {
-          return `"selector": "${val.replace(/(?<=[=\[])"|"(?=[\]])/g, "'")}"`;
-        })
-        .replace(/"target"\s*:\s*"([^"]*?)"/gs, (_, val) => {
-          return `"target": "${val.replace(/(?<=[=\[])"|"(?=[\]])/g, "'")}"`;
-        });
+      // (the value ends at the first quote followed by a comma or closing brace)
+      let fixed = content.replace(/"(selector|target)"\s*:\s*"(.*?)"(?=\s*[,}])/gs,
+        (_, key, value) => `"${key}": "${value.replace(/\\?"/g, "'")}"`);
 
       // Also try: extract JSON from markdown code blocks
       const jsonMatch = fixed.match(/```(?:json)?\s*([\s\S]*?)```/);
@@ -617,4 +612,4 @@ async function describeScreen(imageBuffer, prompt = "Describe what's visible on 
   return content.trim();
 }
 
-module.exports = { generatePlan, describeScreen, complete, completeJson, parseJson, classifyComplexity, LLAMACPP_URL, MODEL_PATH };
+module.exports = { generatePlan, describeScreen, complete, completeJson, parseJson, classifyComplexity, MODEL_PATH };

@@ -21,15 +21,15 @@ _syn_config = None
 def _get_model():
     global _model, _syn_config
     if _model is None:
-        from piper import PiperVoice
-        from piper.config import SynthesisConfig
-
         model_path = os.path.join(MODEL_DIR, DEFAULT_MODEL)
         if not os.path.exists(model_path):
             raise FileNotFoundError(
                 f"Piper model not found at {model_path}. "
                 "Run scripts/download-voices.ps1 (Windows) or scripts/download-voices.sh (Linux)."
             )
+        from piper import PiperVoice
+        from piper.config import SynthesisConfig
+
         _model = PiperVoice.load(model_path)
         _syn_config = SynthesisConfig(length_scale=DEFAULT_SPEED)
     return _model
