@@ -339,6 +339,11 @@ def send_command(text):
         return {"error": str(e)}
 
 
+def spoken_reply(result):
+    """What to say when a command is done. "spoken" leaves out what is better read than heard, such as the text of a page."""
+    return result.get("spoken") or result.get("reply") or "Done."
+
+
 def send_stop():
     """POST stop to backend."""
     import urllib.request
@@ -493,11 +498,6 @@ def ws_listener():
                     desc = data.get("description", "step")
                     print(f"  [STEP] Completed: {desc}")
 
-                elif event == "step_error":
-                    desc = data.get("description", "step")
-                    err = data.get("error", "unknown error")
-                    speak(f"There was an error: {err}")
-
                 elif event == "plan_created":
                     steps = data.get("plan", {}).get("steps", [])
                     set_state(STATE_PROCESSING)
@@ -572,18 +572,7 @@ def main():
         result = send_command(args.text)
         print(f"[TEXT] Result: {json.dumps(result, indent=2)[:500]}")
         if "error" not in result:
-            steps = result.get("results", [])
-            reply_text = result.get("reply")
-            if reply_text:
-                speak(reply_text)
-            else:
-                answer_text = None
-                for s in steps:
-                    ot = (s.get("output") or {}).get("text")
-                    if ot and s.get("action_type") in ("answer_question", "summarize", "llm"):
-                        answer_text = ot
-                        break
-                speak(answer_text or "Done.")
+            speak(spoken_reply(result))
         else:
             speak(f"Error: {result['error']}")
         return
@@ -671,29 +660,7 @@ def main():
                 speak(f"Error: {result['error']}")
                 return
 
-            # Speak the backend's conversational reply when present. The backend
-            # already returns a clean, natural line (an answer, or a short
-            # "details in the chat" acknowledgement) so we never narrate steps.
-            steps = result.get("results", [])
-            reply_text = result.get("reply")
-            if reply_text:
-                speak(reply_text)
-            else:
-                answer_text = None
-                for s in steps:
-                    ot = (s.get("output") or {}).get("text")
-                    if ot and s.get("action_type") in ("answer_question", "summarize", "llm"):
-                        answer_text = ot
-                        break
-                if answer_text:
-                    speak(answer_text)
-                else:
-                    errors = sum(1 for s in steps if s.get("status") == "error")
-                    # Pure actions (open/type/scroll) — keep it human, no counts.
-                    if errors:
-                        speak("One of the steps hit a snag, but I finished the rest.")
-                    else:
-                        speak("Done.")
+            speak(spoken_reply(result))
 
             set_state(STATE_RESPONSE)
         except Exception as exc:

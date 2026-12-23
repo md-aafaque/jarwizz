@@ -106,6 +106,20 @@ def test_commands_go_to_the_voice_chat_when_there_is_one(backend, monkeypatch):
     assert backend.requests[-1] == ("POST /chats/7/command", {"text": "hello"})
 
 
+@pytest.mark.parametrize("result, said", [
+    ({"reply": "The whole text of a long page", "spoken": "I put the text of the page in the chat."}, "I put the text of the page in the chat."),
+    ({"reply": "It is noon."}, "It is noon."),
+])
+def test_long_replies_are_shown_not_read_out(backend, monkeypatch, result, said):
+    spoken = []
+    backend.replies = {"POST /command": result}
+    monkeypatch.setattr(main, "speak", spoken.append)
+    monkeypatch.setattr(main, "set_state", lambda state: None)
+    monkeypatch.setattr("sys.argv", ["main.py", "--text", "read example.com"])
+    main.main()
+    assert spoken == [said]
+
+
 def test_a_missing_backend_is_reported_not_raised():
     assert "error" in main.send_command("hello")
     assert main.approve_step("1") is False
