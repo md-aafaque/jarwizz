@@ -12,7 +12,7 @@ import numpy as np
 import sounddevice as sd
 MODEL_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "models")
 
-DEFAULT_MODEL = os.environ.get("JARWIZZ_VOICE", "en_GB-jarvis-high.onnx")
+DEFAULT_MODEL = os.environ.get("JARWIZZ_VOICE", "en_US-bryce-medium.onnx")
 DEFAULT_SPEED = float(os.environ.get("JARWIZZ_SPEED", "0.90"))
 _model = None
 _syn_config = None
@@ -28,7 +28,7 @@ def _get_model():
         if not os.path.exists(model_path):
             raise FileNotFoundError(
                 f"Piper model not found at {model_path}. "
-                f"Download from: https://huggingface.co/rhasspy/piper-voices"
+                "Run scripts/download-voices.ps1 (Windows) or scripts/download-voices.sh (Linux)."
             )
         _model = PiperVoice.load(model_path)
         _syn_config = SynthesisConfig(length_scale=DEFAULT_SPEED)
