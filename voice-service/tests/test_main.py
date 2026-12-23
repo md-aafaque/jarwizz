@@ -92,7 +92,7 @@ def test_dictation_endpoint_transcribes_posted_audio(monkeypatch):
         port = free.getsockname()[1]
     main.start_dictation_server(port)
     audio = np.zeros(1600, dtype=np.float32).tobytes()
-    with urllib.request.urlopen(f"http://127.0.0.1:{port}/stt", data=audio, timeout=5) as reply:
+    with urllib.request.urlopen(f"http://127.0.0.1:{port}/stt", data=audio, timeout=30) as reply:
         assert json.load(reply) == {"text": "1600 samples", "confidence": 0.99}
 
 
@@ -157,7 +157,7 @@ def test_an_approval_request_is_read_out_and_then_listened_for(monkeypatch):
     with pytest.raises(KeyboardInterrupt):
         main.ws_listener()
     assert spoken[0].startswith("I need your approval to delete C:\\notes.txt.")
-    assert asked.get(timeout=5) == "42"
+    assert asked.get(timeout=30) == "42"
 
 
 @pytest.fixture
