@@ -1,0 +1,171 @@
+"""The voice service without its models or audio hardware."""
+import json
+import queue
+import socket
+import urllib.request
+from types import SimpleNamespace
+
+import numpy as np
+import pytest
+
+import main
+
+
+@pytest.mark.parametrize("text, expected", [
+    ("Jarwizz stop", True), ("please stop that", True), ("Cancel.", True), ("never mind", True),
+    ("what time is it", False), ("open notepad", False), ("", False),
+])
+def test_stop_phrases(text, expected):
+    assert main.is_stop_phrase(text) is expected
+
+
+@pytest.mark.parametrize("text, expected", [
+    ("speak faster", 0.72), ("can you speak slower please", 1.12), ("speed up", 0.72),
+    ("open notepad", None), ("how fast is light", None),
+])
+def test_asking_for_another_speaking_speed(monkeypatch, text, expected):
+    monkeypatch.setattr(main, "current_speed", 0.9)
+    assert main.detect_speed_intent(text) == expected
+
+
+def test_every_state_reaches_the_listeners_even_if_one_fails(monkeypatch):
+    seen = []
+    monkeypatch.setattr(main, "state_listeners", [lambda old, new: 1 / 0, lambda old, new: seen.append(new)])
+    states = [main.STATE_WOKEN, main.STATE_PROCESSING, main.STATE_AWAITING_APPROVAL, main.STATE_EXECUTING, main.STATE_RESPONSE, main.STATE_IDLE]
+    for state in states:
+        main.set_state(state)
+        assert main.current_state == state
+    assert seen == states
+
+
+# ── Recording ──
+
+def audio_queue(*levels):
+    chunks = queue.Queue()
+    for level in levels:
+        chunks.put(np.full(main.CHUNK_SIZE, level, dtype=np.float32))
+    return chunks
+
+
+def test_stale_audio_is_dropped_except_the_last_chunks():
+    chunks = audio_queue(*range(10))
+    main.flush_stale_audio(chunks, keep_chunks=4)
+    assert [chunks.get_nowait()[0] for _ in range(chunks.qsize())] == [6, 7, 8, 9]
+
+
+def test_recording_stops_after_a_pause(monkeypatch):
+    clock = iter(np.arange(0, 100, 0.08))
+    monkeypatch.setattr(main.time, "time", lambda: next(clock))
+    recorded = main.record_command(audio_queue(*[0.5] * 5, *[0.0] * 100))
+    seconds = len(recorded) / main.SAMPLE_RATE
+    assert main.SILENCE_TIMEOUT < seconds < main.SILENCE_TIMEOUT + 1.5
+
+
+def test_push_to_talk_records_only_while_the_keys_are_held():
+    held = iter([True, True, True, False])
+    keys = SimpleNamespace(is_set=lambda: next(held))
+    assert len(main.record_while_held(audio_queue(0.1, 0.2, 0.3, 0.4), keys)) == 3 * main.CHUNK_SIZE
+
+
+# ── Speech to text ──
+
+def test_transcribe_joins_segments_and_retries_without_voice_detection(monkeypatch):
+    calls = []
+
+    class Whisper:
+        def transcribe(self, audio, **options):
+            calls.append(options)
+            if "vad_filter" in options:
+                raise RuntimeError("no VAD model")
+            return [SimpleNamespace(text=" open "), SimpleNamespace(text="notepad ")], SimpleNamespace(language_probability=1.0)
+
+    monkeypatch.setattr(main, "_whisper_model", Whisper())
+    assert main.transcribe(np.zeros(10)) == ("open notepad", 1.0)
+    assert len(calls) == 2
+
+
+def test_dictation_endpoint_transcribes_posted_audio(monkeypatch):
+    monkeypatch.setattr(main, "transcribe", lambda audio: (f"{len(audio)} samples", 0.987))
+    with socket.socket() as free:
+        free.bind(("127.0.0.1", 0))
+        port = free.getsockname()[1]
+    main.start_dictation_server(port)
+    audio = np.zeros(1600, dtype=np.float32).tobytes()
+    with urllib.request.urlopen(f"http://127.0.0.1:{port}/stt", data=audio, timeout=5) as reply:
+        assert json.load(reply) == {"text": "1600 samples", "confidence": 0.99}
+
+
+# ── Talking to the backend ──
+
+def test_commands_go_to_the_voice_chat_when_there_is_one(backend, monkeypatch):
+    backend.replies = {"POST /command": {"reply": "a"}, "POST /chats/7/command": {"reply": "b"}}
+    assert main.send_command("hello") == {"reply": "a"}
+    monkeypatch.setattr(main, "VOICE_CHAT_ID", "7")
+    assert main.send_command("hello") == {"reply": "b"}
+    assert backend.requests[-1] == ("POST /chats/7/command", {"text": "hello"})
+
+
+def test_a_missing_backend_is_reported_not_raised():
+    assert "error" in main.send_command("hello")
+    assert main.approve_step("1") is False
+    main.send_stop()
+
+
+def test_the_voice_chat_is_reused(backend):
+    backend.replies = {"GET /chats": [{"id": "1", "title": "Other"}, {"id": "2", "title": "Voice Session"}]}
+    main.ensure_voice_chat()
+    assert main.VOICE_CHAT_ID == "2"
+
+
+def test_the_voice_chat_is_created_when_missing(backend):
+    backend.replies = {"GET /chats": [], "POST /chats": {"id": "9"}}
+    main.ensure_voice_chat()
+    assert main.VOICE_CHAT_ID == "9"
+    assert backend.requests[-1] == ("POST /chats", {"title": "Voice Session"})
+
+
+# ── Approving by voice ──
+
+def test_an_approval_request_is_read_out_and_then_listened_for(monkeypatch):
+    message = {"event": "pending_approval", "data": {"step_id": "42", "description": "send the email"}}
+
+    class Socket:
+        messages = iter([json.dumps(message)])
+
+        def recv(self):
+            return next(self.messages, None) or (_ for _ in ()).throw(KeyboardInterrupt)
+
+    spoken, asked = [], queue.Queue()
+    monkeypatch.setattr(main.websocket, "create_connection", lambda url: Socket())
+    monkeypatch.setattr(main, "speak", lambda text, speed=None: spoken.append(text))
+    monkeypatch.setattr(main, "listen_for_approval", asked.put)
+    with pytest.raises(KeyboardInterrupt):
+        main.ws_listener()
+    assert "send the email" in spoken[0]
+    assert asked.get(timeout=5) == "42"
+
+
+@pytest.fixture
+def answer(monkeypatch):
+    """Returns what listen_for_approval does when it hears the given sentence every time it listens."""
+    def run(sentence):
+        decisions = []
+        monkeypatch.setattr(main.sd, "rec", lambda *args, **kwargs: np.ones((100, 1), dtype=np.float32))
+        monkeypatch.setattr(main.time, "sleep", lambda seconds: None)
+        monkeypatch.setattr(main, "speak", lambda text, speed=None: None)
+        monkeypatch.setattr(main, "transcribe", lambda audio: (sentence, 1.0))
+        monkeypatch.setattr(main, "approve_step", lambda step: decisions.append("approved"))
+        monkeypatch.setattr(main, "reject_step", lambda step: decisions.append("rejected"))
+        main._tts_finished.set()
+        main.listen_for_approval("42")
+        return decisions
+    return run
+
+
+@pytest.mark.parametrize("sentence, expected", [
+    ("Yes.", ["approved"]), ("yeah, go ahead", ["approved"]), ("Okay", ["approved"]),
+    ("No.", ["rejected"]), ("no, don't do it", ["rejected"]), ("cancel", ["rejected"]),
+    ("the weather is nice", []), ("", []),
+])
+def test_spoken_answers(answer, sentence, expected):
+    assert answer(sentence) == expected

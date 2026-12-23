@@ -116,7 +116,7 @@ By default Gmail is **mock**. To send real email:
   (`-DGGML_VULKAN=1`, or ROCm/HIP where available) and the server log shows your
   GPU. Choose the highest `--gpu-layers` value that does not run out of memory
   (see `docs/06-SETUP-GUIDE.md` §1c and §9g).
-- **Voice not hearing you:** run `python test_mic.py` in `voice-service/` — if amplitude is ~0, select
+- **Voice not hearing you:** run `pytest -m manual -s` in `voice-service/` — if the microphone test reports silence, select
   the right mic in your system's sound settings.
 - **"fetch failed" from voice:** the model runtime died — restart with the launcher script.
 - **Gmail still mock:** you skipped §6, or `token.json` isn't in `backend/secrets/`.

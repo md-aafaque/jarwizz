@@ -1,0 +1,9 @@
+# Everything the voice service needs at run time (Python 3.11 or newer)
+faster-whisper==1.2.1
+numpy==2.4.6
+openwakeword==0.6.0
+piper-tts==1.7.0
+pynput==1.8.2
+sounddevice==0.5.5
+websocket-client==1.9.0
+evdev; sys_platform == "linux"

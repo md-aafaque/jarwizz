@@ -1,0 +1,4 @@
+# Enough to run `pytest` without the speech models or an audio library
+numpy==2.4.6
+pytest==9.2.0
+websocket-client==1.9.0
