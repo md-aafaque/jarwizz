@@ -245,8 +245,20 @@ Wire read/draft first, send-after-confirm second.
 cd ../voice-service
 python3 -m venv venv
 source venv/bin/activate   # Windows: venv\Scripts\activate
-pip install faster-whisper piper-tts sounddevice numpy
+pip install faster-whisper piper-tts sounddevice numpy websocket-client pynput
 ```
+
+### Download the voice
+The Piper voice model (about 60 MB) isn't in the repo. Fetch it once, from the repo root:
+```bash
+./scripts/download-voices.sh          # Linux
+.\scripts\download-voices.ps1         # Windows
+```
+The scripts read `voice-service/tts/voices.txt`, check each file's SHA-256, and skip files you already have.
+The start scripts run them for you when the voice is missing.
+
+To use another voice, add its two lines to `voices.txt` or drop its `.onnx` and `.onnx.json` into
+`voice-service/tts/models/`, then set `JARWIZZ_VOICE` to the `.onnx` file name.
 
 ### Wake word — openWakeWord (recommended default: fully open-source, free forever, no account)
 ```bash
@@ -286,7 +298,7 @@ for s in segments:
 
 ### Test Piper TTS
 ```bash
-echo "Jarwizz is online." | piper --model en_US-lessac-medium --output_file test.wav
+echo "Jarwizz is online." | piper --model voice-service/tts/models/en_US-bryce-medium.onnx --output_file test.wav
 ```
 Play `test.wav` to confirm audio output works.
 
@@ -424,7 +436,8 @@ uv venv --python 3.12 venv
 VIRTUAL_ENV=venv uv pip install faster-whisper piper-tts sounddevice numpy \
                                 openwakeword pynput websocket-client evdev
 ```
-Piper voice models are already committed under `voice-service/tts/models/`.
+Piper voice models are not committed. Run `./scripts/download-voices.sh` once, or let
+`start-jarwizz.sh --voice` do it (see §6).
 
 ### 9g. Run it
 

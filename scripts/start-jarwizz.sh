@@ -256,6 +256,12 @@ if (( WANT_VOICE )); then
   if pid_alive voice; then
     gray "[LAUNCH] voice service already running (PID $(cat "$LOG_DIR/voice.pid")), skipping start."
   elif [[ -x "$VENV_PY" ]]; then
+    export JARWIZZ_VOICE="${JARWIZZ_VOICE:-en_US-bryce-medium.onnx}"
+    voice_file="$VOICE_DIR/tts/models/$JARWIZZ_VOICE"
+    if [[ ! -f "$voice_file" || ! -f "$voice_file.json" ]]; then
+      "$REPO_ROOT/scripts/download-voices.sh" || true
+      [[ -f "$voice_file" ]] || warn "No voice at $voice_file — replies will be printed, not spoken."
+    fi
     cyan '[LAUNCH] Starting voice service...'
     # -u: without it Python block-buffers stdout when it is not a TTY, so
     # .run/voice.log (and its log pane) stays empty until the buffer fills.
