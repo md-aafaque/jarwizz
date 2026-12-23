@@ -65,6 +65,8 @@ Step classified (read-only / reversible / irreversible)
                                     TTS: "Okay, cancelled."
 ```
 
+![The approval window shows the address, the subject and the text of the email](images/approval.png)
+
 **Approval Modal / spoken summary must include:**
 - Plain-language description of the action.
 - The exact payload if applicable (email body, form field values, file path).
@@ -76,7 +78,8 @@ misleading. The step then runs with exactly the payload that was shown.
 
 **Spoken answers**: only a clear yes approves ("yes", "yeah, go ahead", "okay, do it"). Any "no", "don't", "stop"
 or "cancel" rejects. Everything else, such as "what does this do", is not an answer, and Jarwizz keeps listening.
-`voice-service/tests/spoken_answers.json` lists the examples both the voice service and the dashboard are tested on.
+`voice-service/tests/spoken_answers.json` lists the tested examples. Only the voice service listens, with Whisper on
+your computer. The dashboard doesn't use the browser's speech recognition, because Chrome sends that audio to Google.
 
 **Low-confidence voice transcription rule** *(not built yet: the number Whisper reports is about the language, not the words)*: if STT confidence is low, treat the step as irreversible tier regardless of its normal classification, and ask an explicit clarifying question before proceeding (see `03-VOICE-INTERFACE.md` §6).
 

@@ -1,6 +1,5 @@
 import { useState, useEffect } from 'react';
-
-const API = '';
+import { API } from '../api';
 
 export default function ChatSidebar({ activeChatId, onSelectChat, onNewChat, refreshKey }) {
   const [chats, setChats] = useState([]);

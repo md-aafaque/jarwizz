@@ -6,7 +6,9 @@
 A voice assistant that runs on your own computer. A local language model plans what you ask for, and Jarwizz does it in the browser, on the desktop or in Gmail.
 The model never decides what is safe. Code does: sending an email, deleting a file or acting on an unknown website always waits for your yes.
 
-![The dashboard asks before it sends an email. It shows the address, the subject and the text](docs/images/approval.png)
+![Opening an app needs no approval. Before it sends an email, Jarwizz shows the address, the subject and the text and waits for a yes](docs/images/demo.gif)
+
+*Recorded in [mock mode](#try-it-without-a-model): no app opens and no email is sent.*
 
 - **Talk or type.** Hold Ctrl+Shift, speak, let go. Whisper and Piper turn speech into text and back on your computer.
 - **It acts.** Search and read the web, open apps, type, create files, look at your screen, read and write email, draft job applications.
@@ -110,7 +112,7 @@ You need a graphics card with 4 GB and Vulkan, 8 GB of memory, about 4 GB of dis
 - **It plans clicks without seeing the page**, so on websites it doesn't know they can miss.
 - **It takes a moment.** On a 4 GB card a plan usually takes 1 to 5 seconds, sometimes more than 10, and "what's on my screen" about 35.
 - **English only**, for the voice and for the rules that recognise a permanent click by its label.
-- **Not everything stays on your computer.** Websites and Gmail don't, of course. In Chrome, dictation and the approval window also use Chrome's speech recognition, which sends the audio to Google. Push-to-talk never does.
+- **Not everything stays on your computer.** Websites and Gmail don't, of course. Your voice does: Whisper and Piper run locally, for dictation in the dashboard too.
 - **Job applications are saved on your computer, not sent.**
 - **Push-to-talk only.** There is a wake word ("Hey Jarvis"), but it is off by default.
 

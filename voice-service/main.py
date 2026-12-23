@@ -378,8 +378,7 @@ def reject_step(step_id):
 
 # ── Voice approval (yes / no) while a plan is paused for confirmation ──
 
-# The dashboard answers approvals with the same rules: frontend/src/spokenAnswer.js.
-# Both are tested against tests/spoken_answers.json.
+# Tested against tests/spoken_answers.json.
 YES_WORDS = {"yes", "yeah", "yep", "yup", "sure", "confirm", "confirmed", "approve", "approved"}
 NO_WORDS = {"no", "nope", "nah", "not", "never", "don't", "dont", "reject", "rejected", "deny", "cancel", "stop"}
 # May come with a yes ("okay, go ahead and send it") but prove nothing alone

@@ -1,3 +1,5 @@
+import { API } from '../api';
+
 const TIER_COLORS = {
   'read-only': 'border-l-blue-info bg-blue-info/5',
   reversible: 'border-l-green-primary bg-green-primary/5',
@@ -136,7 +138,7 @@ function StepRow({ step, isConversational }) {
       {screenshot && (
         <div className="ml-6 mt-1">
           <img
-            src={`/screenshots/${screenshot.split('\\').pop()}`}
+            src={`${API}/screenshots/${screenshot.split('\\').pop()}`}
             alt="browser state"
             className="max-h-20 rounded border border-border-subtle/50 object-cover"
             onError={(e) => { e.target.style.display = 'none'; }}

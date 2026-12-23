@@ -1,142 +1,17 @@
-import { useState, useEffect, useRef, useCallback } from 'react';
-import spokenAnswer from '../spokenAnswer';
+import { useState } from 'react';
 
+/** Asks before a step runs. Spoken answers go through the voice service, not through this window. */
 export default function ApprovalModal({ approval, onApprove, onReject }) {
   const [deciding, setDeciding] = useState(false);
-  const [listening, setListening] = useState(false);
-  const [transcript, setTranscript] = useState('');
-  const [speechSupported, setSpeechSupported] = useState(false);
-  const recognitionRef = useRef(null);
-  const timeoutRef = useRef(null);
-  // Refs so recognition callbacks never read stale render values
-  const approvalRef = useRef(null);
-  const decidingRef = useRef(false);
-  const armedAtRef = useRef(0);
-  const decidingCooldownRef = useRef(0);
 
-  useEffect(() => {
-    const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
-    if (SpeechRecognition) {
-      setSpeechSupported(true);
-    }
-  }, []);
-
-  // Auto-start listening when approval appears
-  useEffect(() => {
-    if (approval && speechSupported) {
-      startListening();
-    }
-    return () => {
-      if (recognitionRef.current) {
-        try { recognitionRef.current.stop(); } catch {}
-      }
-      if (timeoutRef.current) clearTimeout(timeoutRef.current);
-    };
-  }, [approval, speechSupported]);
-
-  const startListening = useCallback(() => {
-    const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
-    if (!SpeechRecognition) return;
-
-    // Stop any existing recognition
-    if (recognitionRef.current) {
-      try { recognitionRef.current.stop(); } catch {}
-    }
-
-    const recognition = new SpeechRecognition();
-    recognition.continuous = true;
-    recognition.interimResults = false;
-    recognition.lang = 'en-US';
-
-    armedAtRef.current = Date.now();
-
-    recognition.onresult = (event) => {
-      // Only act on FINAL results — interim guesses caused false yes/no matches
-      let finalText = '';
-      for (let i = event.resultIndex; i < event.results.length; i++) {
-        if (event.results[i].isFinal) {
-          finalText += event.results[i][0].transcript.toLowerCase().trim();
-        }
-      }
-      const combined = finalText.trim();
-      if (!combined) return;
-
-      setTranscript(combined);
-
-      // Echo guard: ignore audio heard right after the modal opens — that's
-      // usually our own TTS prompt ("...say yes to proceed or no to cancel")
-      // being picked up by the mic, which instantly rejected/approved steps.
-      if (Date.now() - armedAtRef.current < 2000) return;
-      if (Date.now() < decidingCooldownRef.current) return;
-
-      const answer = spokenAnswer(combined);
-      if (answer === true) handleApprove();
-      else if (answer === false) handleReject();
-    };
-
-    recognition.onend = () => {
-      setListening(false);
-      // Restart if still awaiting approval and not deciding
-      if (approvalRef.current && !decidingRef.current) {
-        setTimeout(() => {
-          if (approvalRef.current && !decidingRef.current) startListening();
-        }, 500);
-      }
-    };
-
-    recognition.onerror = (event) => {
-      if (event.error !== 'no-speech' && event.error !== 'aborted') {
-        console.warn('[APPROVAL STT] Error:', event.error);
-      }
-      setListening(false);
-    };
-
-    recognitionRef.current = recognition;
-    setListening(true);
-    setTranscript('');
-    try { recognition.start(); } catch {}
-  }, []);
-
-  const handleApprove = useCallback(async () => {
-    if (decidingRef.current || !approvalRef.current) return;
-    decidingRef.current = true;
-    decidingCooldownRef.current = Date.now() + 1500;
+  const decide = async (answer) => {
     setDeciding(true);
-    setListening(false);
-    if (recognitionRef.current) {
-      try { recognitionRef.current.stop(); } catch {}
-    }
-    if (timeoutRef.current) clearTimeout(timeoutRef.current);
     try {
-      await onApprove(approval.step_id);
+      await answer(approval.step_id);
     } finally {
-      decidingRef.current = false;
       setDeciding(false);
     }
-  }, [approval, onApprove]);
-
-  const handleReject = useCallback(async () => {
-    if (decidingRef.current || !approvalRef.current) return;
-    decidingRef.current = true;
-    decidingCooldownRef.current = Date.now() + 1500;
-    setDeciding(true);
-    setListening(false);
-    if (recognitionRef.current) {
-      try { recognitionRef.current.stop(); } catch {}
-    }
-    if (timeoutRef.current) clearTimeout(timeoutRef.current);
-    try {
-      await onReject(approval.step_id);
-    } finally {
-      decidingRef.current = false;
-      setDeciding(false);
-    }
-  }, [approval, onReject]);
-
-  // Keep a ref in sync so recognition callbacks see the current approval
-  useEffect(() => {
-    approvalRef.current = approval;
-  }, [approval]);
+  };
 
   if (!approval) return null;
 
@@ -187,49 +62,10 @@ export default function ApprovalModal({ approval, onApprove, onReject }) {
           )}
         </div>
 
-        {/* Voice listening status */}
-        {speechSupported && (
-          <div className="mb-4 flex flex-col items-center gap-2">
-            {listening && (
-              <div className="flex items-center gap-2">
-                <div className="flex gap-0.5">
-                  {[...Array(5)].map((_, i) => (
-                    <div
-                      key={i}
-                      className="w-1 bg-amber-approval rounded-full animate-pulse"
-                      style={{
-                        height: `${6 + Math.random() * 10}px`,
-                        animationDelay: `${i * 0.1}s`,
-                        animationDuration: `${0.4 + Math.random() * 0.3}s`,
-                      }}
-                    />
-                  ))}
-                </div>
-                <span className="text-[10px] font-mono text-amber-approval/70">
-                  Listening for "yes" or "no"...
-                </span>
-              </div>
-            )}
-            {transcript && (
-              <div className="text-[10px] font-mono text-text-disabled italic">
-                "{transcript}"
-              </div>
-            )}
-            {!listening && !deciding && (
-              <button
-                onClick={startListening}
-                className="text-[10px] font-mono text-amber-approval/50 hover:text-amber-approval transition-colors"
-              >
-                Tap to enable voice
-              </button>
-            )}
-          </div>
-        )}
-
         {/* Buttons */}
         <div className="flex gap-3">
           <button
-            onClick={handleApprove}
+            onClick={() => decide(onApprove)}
             disabled={deciding}
             className="
               flex-1 bg-green-primary hover:bg-green-primary/80
@@ -241,7 +77,7 @@ export default function ApprovalModal({ approval, onApprove, onReject }) {
             {deciding ? '...' : 'Confirm (yes)'}
           </button>
           <button
-            onClick={handleReject}
+            onClick={() => decide(onReject)}
             disabled={deciding}
             className="
               flex-1 border border-red-error text-red-error

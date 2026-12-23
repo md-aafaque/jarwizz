@@ -1,4 +1,5 @@
 import { useState, useEffect } from 'react';
+import { API } from '../api';
 
 const TIER_BORDER = {
   'read-only': 'border-l-blue-info',
@@ -22,7 +23,7 @@ export default function LogViewer() {
 
   const fetchLogs = async () => {
     try {
-      const res = await fetch('/logs');
+      const res = await fetch(`${API}/logs`);
       const data = await res.json();
       setLogs(data.reverse());
     } catch {}
@@ -110,12 +111,12 @@ export default function LogViewer() {
                     <div className="flex gap-2">
                       <div>
                         <div className="text-[10px] text-text-disabled mb-1">Before:</div>
-                        <img src={`/screenshots/${log.screenshot_before.split('\\').pop()}`} alt="before" className="max-w-[200px] rounded border border-border-subtle" />
+                        <img src={`${API}/screenshots/${log.screenshot_before.split('\\').pop()}`} alt="before" className="max-w-[200px] rounded border border-border-subtle" />
                       </div>
                       {log.screenshot_after && (
                         <div>
                           <div className="text-[10px] text-text-disabled mb-1">After:</div>
-                          <img src={`/screenshots/${log.screenshot_after.split('\\').pop()}`} alt="after" className="max-w-[200px] rounded border border-border-subtle" />
+                          <img src={`${API}/screenshots/${log.screenshot_after.split('\\').pop()}`} alt="after" className="max-w-[200px] rounded border border-border-subtle" />
                         </div>
                       )}
                     </div>
