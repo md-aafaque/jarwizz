@@ -44,8 +44,8 @@ sys.path.insert(0, STT_DIR)
 sys.path.insert(0, TTS_DIR)
 
 # ── Config ──
-BACKEND_URL = os.environ.get("BACKEND_URL", "http://localhost:4000")
-BACKEND_WS = os.environ.get("BACKEND_WS", "ws://localhost:4000/ws")
+BACKEND_URL = os.environ.get("BACKEND_URL", "http://127.0.0.1:4000")
+BACKEND_WS = os.environ.get("BACKEND_WS", "ws://127.0.0.1:4000/ws")
 SAMPLE_RATE = 16000
 
 # Live speaking rate (Piper length_scale). Lower = faster. Adjustable at runtime

@@ -47,10 +47,10 @@ async function startMockModel() {
   const server = http.createServer((req, res) => {
     let body = '';
     req.on('data', chunk => { body += chunk; });
-    req.on('end', () => {
+    req.on('end', async () => {
       const { messages } = JSON.parse(body);
       model.requests.push(messages);
-      const content = model.reply(messages);
+      const content = await model.reply(messages);
       res.writeHead(content === null ? 500 : 200, { 'Content-Type': 'application/json' });
       res.end(JSON.stringify({ choices: [{ message: { content } }] }));
     });
