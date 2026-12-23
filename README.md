@@ -110,7 +110,7 @@ You need a graphics card with 4 GB and Vulkan, 8 GB of memory, about 4 GB of dis
 - **It plans clicks without seeing the page**, so on websites it doesn't know they can miss.
 - **It takes a moment.** On a 4 GB card a plan usually takes 1 to 5 seconds, sometimes more than 10, and "what's on my screen" about 35.
 - **English only**, for the voice and for the rules that recognise a permanent click by its label.
-- **Not everything stays on your computer.** Websites and Gmail don't, of course. In Chrome, dictation and the approval window also use Chrome's speech recognition, which sends the audio to Google. Push-to-talk never does.
+- **Not everything stays on your computer.** Websites and Gmail don't, of course. Your voice does: Whisper and Piper run locally, for dictation in the dashboard too.
 - **Job applications are saved on your computer, not sent.**
 - **Push-to-talk only.** There is a wake word ("Hey Jarvis"), but it is off by default.
 

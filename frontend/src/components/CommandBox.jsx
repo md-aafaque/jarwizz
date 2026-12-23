@@ -1,33 +1,7 @@
-import { useState, useRef, useCallback, useEffect } from 'react';
+import { useState, useRef, useCallback } from 'react';
 
 const SAMPLE_RATE = 16000;
-
-// Encode Float32 mono samples as a 16-bit PCM WAV blob.
-function encodeWav(samples, sampleRate) {
-  const buffer = new ArrayBuffer(44 + samples.length * 2);
-  const view = new DataView(buffer);
-  const writeStr = (offset, str) => {
-    for (let i = 0; i < str.length; i++) view.setUint8(offset + i, str.charCodeAt(i));
-  };
-  writeStr(0, 'RIFF');
-  view.setUint32(4, 36 + samples.length * 2, true);
-  writeStr(8, 'WAVE');
-  writeStr(12, 'fmt ');
-  view.setUint32(16, 16, true);
-  view.setUint16(20, 1, true);
-  view.setUint16(22, 1, true);
-  view.setUint32(24, sampleRate, true);
-  view.setUint32(28, sampleRate * 2, true);
-  view.setUint16(32, 2, true);
-  view.setUint16(34, 16, true);
-  writeStr(36, 'data');
-  view.setUint32(40, samples.length * 2, true);
-  for (let i = 0; i < samples.length; i++) {
-    const s = Math.max(-1, Math.min(1, samples[i]));
-    view.setInt16(44 + i * 2, s < 0 ? s * 0x8000 : s * 0x7fff, true);
-  }
-  return new Blob([view], { type: 'audio/wav' });
-}
+const STT_URL = 'http://127.0.0.1:8100/stt'; // Whisper in the voice service, so the audio stays on this computer
 
 // Nearest-neighbour resample to the 16 kHz the STT endpoint expects.
 function resampleTo16k(input, fromRate) {
@@ -45,76 +19,30 @@ export default function CommandBox({ onCommand, disabled }) {
   const [text, setText] = useState('');
   const [sending, setSending] = useState(false);
   const [listening, setListening] = useState(false);
-  const [speechSupported, setSpeechSupported] = useState(false);
+  const [notice, setNotice] = useState(''); // why dictation did not work
   const [files, setFiles] = useState([]);
-  const recognitionRef = useRef(null);
   const inputRef = useRef(null);
   const fileInputRef = useRef(null);
-  // Committed text (typed + finalized speech). Interim results are shown
-  // on top of this but never committed — fixes "hellohello" duplication.
+  // What was in the input before dictation; the dictated text is added to it
   const baseTextRef = useRef('');
 
-  // Realtime path: Web Speech with interim results (true realtime). Works in
-  // Chrome/Edge and also in Electron when the OS speech service is available.
-  // Falls back to Whisper batch (MediaRecorder) if not supported.
-  useEffect(() => {
-    const inElectron = typeof window !== 'undefined' && !!window.jarwizz;
-    const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
-    if (SpeechRecognition && !inElectron) {
-      setSpeechSupported(true);
-      const recognition = new SpeechRecognition();
-      recognition.continuous = false;
-      recognition.interimResults = true;
-      recognition.lang = 'en-US';
-
-      let hasFinal = false;
-      recognition.onresult = (event) => {
-        let finalTranscript = '';
-        let interimTranscript = '';
-        for (let i = event.resultIndex; i < event.results.length; i++) {
-          if (event.results[i].isFinal) {
-            finalTranscript += event.results[i][0].transcript;
-          } else {
-            interimTranscript += event.results[i][0].transcript;
-          }
-        }
-        if (finalTranscript) {
-          hasFinal = true;
-          baseTextRef.current = `${baseTextRef.current}${finalTranscript}`.replace(/\s+/g, ' ');
-          setText(baseTextRef.current);
-        } else if (interimTranscript) {
-          setText(`${baseTextRef.current}${interimTranscript}`);
-        }
-      };
-
-      recognition.onend = () => {
-        setListening(false);
-        // If Web Speech ended without any final transcript (e.g. no-speech, or Electron without API key),
-        // fallback to Whisper batch for this utterance
-        if (!hasFinal) {
-          console.log('[DICTATE] Web Speech no result, falling back to Whisper');
-          // Don't auto-start Whisper here — user can click mic again, but we note it
-        }
-        hasFinal = false;
-      };
-      recognition.onerror = (e) => {
-        console.warn('[DICTATE] Web Speech error', e.error);
-        setListening(false);
-        hasFinal = false;
-        // On not-allowed / service-not-allowed / network, the browser speech service is unavailable
-        // Next click will try Whisper if user clicks again quickly, but we don't auto-fallback to avoid loop
-      };
-
-      recognitionRef.current = recognition;
-    }
-  }, []);
-
-  // Electron path: MediaRecorder-based capture (reliable) -> decode -> 16k float32 -> Whisper
+  // Record, decode, resample to 16 kHz, then let Whisper transcribe it
   const recorderRef = useRef(null);
   const [transcribing, setTranscribing] = useState(false);
 
   const startDictation = useCallback(async () => {
-    const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+    setNotice('');
+    try {
+      await fetch(STT_URL, { method: 'OPTIONS' });
+    } catch {
+      return setNotice('Dictation needs the voice service, which is not running.');
+    }
+    let stream;
+    try {
+      stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+    } catch {
+      return setNotice('Jarwizz cannot use the microphone. Check that one is connected and allowed.');
+    }
     // Prefer webm/opus, fallback to default
     const mime = MediaRecorder.isTypeSupported('audio/webm;codecs=opus') ? 'audio/webm;codecs=opus' : undefined;
     const rec = new MediaRecorder(stream, mime ? { mimeType: mime } : undefined);
@@ -154,7 +82,7 @@ export default function CommandBox({ onCommand, disabled }) {
       await ac.close();
       const resampled = resampleTo16k(float32, decoded.sampleRate);
       if (resampled.length < SAMPLE_RATE * 0.4) { setTranscribing(false); return; }
-      const res = await fetch('http://127.0.0.1:8100/stt', {
+      const res = await fetch(STT_URL, {
         method: 'POST',
         headers: { 'Content-Type': 'application/octet-stream' },
         body: resampled,
@@ -167,31 +95,27 @@ export default function CommandBox({ onCommand, disabled }) {
         // Focus input so user sees it immediately
         setTimeout(() => inputRef.current?.focus(), 50);
       } else {
-        console.warn('[DICTATE] empty transcript', data);
+        setNotice('Whisper did not hear any words.');
       }
     } catch (e) {
       console.warn('[DICTATE] failed', e);
+      setNotice('The recording could not be transcribed.');
     } finally {
       setTranscribing(false);
     }
   }, []);
 
-  const toggleMic = useCallback(() => {
-    if (listening) {
-      if (recognitionRef.current) {
-        try { recognitionRef.current.stop(); } catch {}
-        setListening(false);
-      } else {
-        stopDictation();
-      }
-    } else if (recognitionRef.current) {
-      baseTextRef.current = inputRef.current?.value ?? text;
-      setListening(true);
-      try { recognitionRef.current.start(); } catch {}
-    } else {
-      startDictation().catch((e) => { console.warn('[DICTATE] start failed', e); setListening(false); });
+  // A second click while the browser still asks for the microphone would start a recording that nothing stops
+  const busyRef = useRef(false);
+  const toggleMic = useCallback(async () => {
+    if (busyRef.current) return;
+    busyRef.current = true;
+    try {
+      await (listening ? stopDictation() : startDictation());
+    } finally {
+      busyRef.current = false;
     }
-  }, [listening, text, startDictation, stopDictation]);
+  }, [listening, startDictation, stopDictation]);
 
   const handleSubmit = async (e) => {
     e.preventDefault();
@@ -342,6 +266,8 @@ export default function CommandBox({ onCommand, disabled }) {
           ))}
         </div>
       )}
+
+      {notice && <p role="status" className="mt-2 px-1 text-[10px] font-mono text-amber-400">{notice}</p>}
 
       {/* Listening / transcribing indicator */}
       {(listening || transcribing) && (
