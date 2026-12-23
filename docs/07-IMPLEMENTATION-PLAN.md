@@ -179,7 +179,7 @@ _This phase is simpler than it would be with a separate vision stack: the model 
 4. Submission is always irreversible tier, no exceptions, full approval modal shown with every field that will be submitted.
 5. Test against 2–3 real job postings on different platforms (e.g. a Greenhouse-based site and a Workday-based site) to validate how much varies between ATS platforms, per the risk noted in `01-PROJECT-SPEC.md` §6.
 
-**Checkpoint**: ✅ done (v1). Validated in mock mode end-to-end via `backend/test-phase10.js`:
+**Checkpoint**: ✅ done (v1). Covered in mock mode by `backend/test/approval.test.js` and `backend/test/api.test.js`:
 parse → draft → submit-with-approval → recorded in the applications tracker, with the approval modal
 showing the real parsed company/role and the generated cover letter. Parsing was verified to extract
 structured fields (title/company/skills) from a posting. Live submission against real Greenhouse/Workday
