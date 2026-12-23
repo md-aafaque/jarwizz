@@ -31,12 +31,7 @@ New-Item -ItemType Directory -Force -Path $RunDir | Out-Null
 # ---- Config (override via env if needed) ----
 $LlamaExe = $env:LLAMA_SERVER_EXE
 if (-not $LlamaExe) {
-  # Persistent Vulkan build (Temp copy is fragile) — falls back to Temp if needed
-  $persist = 'C:\tools\llama-b10612-vulkan\llama-server.exe'
-  $tmp     = 'C:\Users\aafaq\AppData\Local\Temp\opencode\llama-b10612-vulkan\llama-server.exe'
-  if (Test-Path $persist) { $LlamaExe = $persist }
-  elseif (Test-Path $tmp) { $LlamaExe = $tmp }
-  else { $LlamaExe = $persist }
+  $LlamaExe = 'C:\tools\llama-b10612-vulkan\llama-server.exe'
 }
 # Args: prefer LLAMACPP_ARGS env / backend\.env; default = full GPU offload
 # (validated on RX 5500M 4GB: all 36 layers + mmproj fit at ctx 2048).
@@ -46,7 +41,8 @@ if (-not $LlamaArgsStr -and (Test-Path (Join-Path $BackendDir '.env'))) {
   if ($envLine) { $LlamaArgsStr = $envLine.Matches[0].Groups[1].Value.Trim() }
 }
 if (-not $LlamaArgsStr) {
-  $LlamaArgsStr = '--hf-repo Qwen/Qwen3-VL-4B-Instruct-GGUF:Q4_K_M --mmproj C:\Users\aafaq\.cache\huggingface\hub\models--Qwen--Qwen3-VL-4B-Instruct-GGUF\snapshots\1cd86afb9a95c410a6038ab3b40d8b578c892266\mmproj-Qwen3VL-4B-Instruct-F16.gguf --ctx-size 2048 --gpu-layers 36 --device Vulkan1'
+  # --hf-repo also fetches the matching vision projector (mmproj).
+  $LlamaArgsStr = '--hf-repo Qwen/Qwen3-VL-4B-Instruct-GGUF:Q4_K_M --ctx-size 2048 --gpu-layers 36 --device Vulkan1'
 }
 
 function Wait-ForUrl($url, $timeoutSec = 120) {
@@ -117,19 +113,29 @@ Write-Host ('[LAUNCH] Backend up. gmail=' + $health.gmail) -ForegroundColor Gree
 
 # ---- 3. Voice (optional) ----
 if ($Voice) {
-  Write-Host '[LAUNCH] Starting voice service (Jarvis voice + hey_jarvis wakeword)...' -ForegroundColor Cyan
+  Write-Host '[LAUNCH] Starting voice service (push-to-talk + hey_jarvis wake word)...' -ForegroundColor Cyan
   $venvPy = Join-Path $VoiceDir 'venv' | Join-Path -ChildPath 'Scripts' | Join-Path -ChildPath 'python.exe'
   if (Test-Path $venvPy) {
     $vOut = Join-Path $RunDir 'voice.log'
     $vErr = Join-Path $RunDir 'voice.err.log'
-    # Jarvis voice high quality + wakeword are now default; --wake enables hey_jarvis without training
-    $env:JARWIZZ_VOICE = 'en_GB-jarvis-high.onnx'
+    # Voice: $env:JARWIZZ_VOICE if set, else a local Jarvis voice if you have one, else the default.
+    $modelDir = Join-Path $VoiceDir 'tts\models'
+    if (-not $env:JARWIZZ_VOICE) {
+      $env:JARWIZZ_VOICE = 'en_US-bryce-medium.onnx'
+      if (Test-Path (Join-Path $modelDir 'en_GB-jarvis-high.onnx')) { $env:JARWIZZ_VOICE = 'en_GB-jarvis-high.onnx' }
+    }
+    $voiceFile = Join-Path $modelDir $env:JARWIZZ_VOICE
+    if (-not ((Test-Path $voiceFile) -and (Test-Path "$voiceFile.json"))) {
+      try { & (Join-Path $PSScriptRoot 'download-voices.ps1') } catch { Write-Warning $_ }
+      if (-not (Test-Path $voiceFile)) { Write-Warning "No voice at $voiceFile - replies will be printed, not spoken." }
+    }
     $env:JARWIZZ_SPEED = '0.90'
+    # --wake enables the pretrained hey_jarvis wake word, no training needed
     $voiceArgs = @('-u', 'main.py', '--wake')
     # python -u: unbuffered stdout so the log file updates live
     Start-Process -FilePath $venvPy -ArgumentList $voiceArgs -WorkingDirectory $VoiceDir `
       -WindowStyle Hidden -RedirectStandardOutput $vOut -RedirectStandardError $vErr
-    Write-Host '[LAUNCH] Voice service started (log: .run\voice.log). Say "hey Jarvis" or hold Ctrl+Shift to talk. Voice: Jarvis (en_GB-jarvis-medium, 0.72x).' -ForegroundColor Green
+    Write-Host ('[LAUNCH] Voice service started (log: .run\voice.log). Say "hey Jarvis" or hold Ctrl+Shift to talk. Voice: ' + $env:JARWIZZ_VOICE) -ForegroundColor Green
   } else {
     Write-Warning ('Voice venv not found at ' + $venvPy + ' - skipping voice launch.')
   }

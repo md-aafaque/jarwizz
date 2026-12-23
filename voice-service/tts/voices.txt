@@ -1,0 +1,11 @@
+# Piper voices fetched by scripts/download-voices.ps1 and scripts/download-voices.sh
+# from https://huggingface.co/rhasspy/piper-voices, pinned to one revision.
+#
+# To add a voice, add one line for its .onnx and one for its .onnx.json:
+#   <sha256>  <path in the piper-voices repo>
+
+revision 39ab474be869e9181350af6a65e4953eef67aaa0
+
+# en_US-bryce-medium: the default voice (public domain dataset)
+dc9caa6c313199ffb5ac698b6e542fa6cba388aeaf2731e25262e33b9810aef1  en/en_US/bryce/medium/en_US-bryce-medium.onnx
+7ceb1bc4af6d4e41b6d1edbb86c67e91e01eaa71f66db4cd0ae92ac704d415be  en/en_US/bryce/medium/en_US-bryce-medium.onnx.json
