@@ -6,8 +6,8 @@ import ApprovalModal from './components/ApprovalModal';
 import LogViewer from './components/LogViewer';
 import TitleBar from './components/TitleBar';
 import { plannedSteps, stepsAfter } from './planSteps';
+import { API } from './api';
 
-const API = '';
 const WS_URL = 'ws://127.0.0.1:4000/ws';
 
 export default function App() {
