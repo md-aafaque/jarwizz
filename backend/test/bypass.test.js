@@ -83,7 +83,8 @@ test('typing asks only when it also presses Enter', async () => {
 test('apps open by name; files, links and commands ask', async () => {
   await mustNotAsk([step('app_open', { target: 'Visual Studio Code' })]);
   await mustNotAsk([step('app_open', { target: 'notepad.exe' })]);
-  for (const target of ['https://unlisted.example', 'C:\\Temp\\setup.bat', 'setup.bat', 'calc&echo', '$(echo hi)']) {
+  await mustNotAsk([step('app_open', { target: 'Notepad.' })]); // as Whisper writes it
+  for (const target of ['https://unlisted.example', 'C:\\Temp\\setup.bat', 'setup.bat', 'setup.bat.', 'calc&echo', '$(echo hi)']) {
     await mustAsk([step('app_open', { target })]);
   }
 });

@@ -107,7 +107,7 @@ function buildGmailPlan(text) {
     if (!to) return replyPlan('I need the full email address for that. For example: send an email to name@example.com saying hello.');
     if (body) return { steps: [draft(), planStep('gmail_send', 'Send email', {})] };
     // "... to sam@example.com telling them I'm late" is for the model to write
-    return head.trim().endsWith(to) ? replyPlan(`What should the email say? For example: send an email to ${to} saying hello.`) : null;
+    return head.trim().replace(/[.!?]+$/, '').endsWith(to) ? replyPlan(`What should the email say? For example: send an email to ${to} saying hello.`) : null;
   }
   if (body && /^(?:draft|compose|write)\b.*\b(?:e-?mail|mail)\b/i.test(head) && !/\bsend\b/i.test(cmd)) {
     return { steps: [draft()] }; // without the text, as in "write an email about the heater", the model has to write it
@@ -232,7 +232,7 @@ async function completeJson(messages, opts = {}) {
 }
 
 async function generatePlan(commandText, memoryContext = '', conversationContext = '', attachments = []) {
-  const lowerCmd = commandText.toLowerCase().trim();
+  const lowerCmd = commandText.toLowerCase().trim().replace(/[.!?]+$/, ''); // Whisper writes "Thank you."
 
   // 1. GREETINGS (fast, no LLM)
   const greetings = {
@@ -253,7 +253,7 @@ async function generatePlan(commandText, memoryContext = '', conversationContext
   // Loose greeting match — "hello there", "hey there", "hi everyone", etc.
   // avoid sending chit-chat to the model (which can emit malformed plans -> 500)
   const GREETING_WORDS = new Set(['hello', 'hi', 'hey', 'greetings', 'yo', 'sup', 'howdy', 'hiya']);
-  const GREETING_FILLER = new Set(['there', 'everyone', 'all', 'you', 'ya', '']);
+  const GREETING_FILLER = new Set(['there', 'everyone', 'all', 'you', 'ya', 'jarwizz', 'jarvis']);
   const gTok = lowerCmd.replace(/[?!.,]/g, '').split(/\s+/).filter(Boolean);
   if (gTok.length <= 4 && gTok.every(t => GREETING_WORDS.has(t) || GREETING_FILLER.has(t))) {
     return replyPlan('Hello! How can I help you today?');

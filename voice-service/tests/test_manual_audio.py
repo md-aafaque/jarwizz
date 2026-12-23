@@ -30,4 +30,4 @@ def test_wake_word():
     print("\nSay 'hey Jarvis' in the next 5 seconds...")
     audio, model = record(5), main.init_wakeword()
     chunks = [audio[i:i + main.CHUNK_SIZE] for i in range(0, len(audio) - main.CHUNK_SIZE, main.CHUNK_SIZE)]
-    assert max(max(model.predict(chunk).values()) for chunk in chunks) > main.WAKE_THRESHOLD
+    assert any(main.heard_wake_word(chunk, model) for chunk in chunks)

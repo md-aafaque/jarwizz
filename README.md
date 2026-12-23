@@ -10,7 +10,7 @@ The model never decides what is safe. Code does: sending an email, deleting a fi
 
 *Recorded in [mock mode](#try-it-without-a-model): no app opens and no email is sent.*
 
-- **Talk or type.** Hold Ctrl+Shift, speak, let go. Whisper and Piper turn speech into text and back on your computer.
+- **Talk or type.** Hold Ctrl+Shift and speak, or say "Hey Jarvis". Whisper and Piper turn speech into text and back on your computer.
 - **It acts.** Search and read the web, open apps, type, create files, look at your screen, read and write email, draft job applications.
 - **It asks.** You see what exactly will happen before anything that can't be undone.
 
@@ -114,7 +114,8 @@ You need a graphics card with 4 GB and Vulkan, 8 GB of memory, about 4 GB of dis
 - **English only**, for the voice and for the rules that recognise a permanent click by its label.
 - **Not everything stays on your computer.** Websites and Gmail don't, of course. Your voice does: Whisper and Piper run locally, for dictation in the dashboard too.
 - **Job applications are saved on your computer, not sent.**
-- **Push-to-talk only.** There is a wake word ("Hey Jarvis"), but it is off by default.
+- **The wake word is "Hey Jarvis", not "Jarwizz".** It is a ready-made model. On Windows it is on, so the microphone listens all the time; `-NoWake` turns it off. On Linux it is off.
+- **Email addresses are better typed than spoken**, because Whisper often mishears them. Jarwizz shows you the address before it sends anything.
 
 ## Development
 
