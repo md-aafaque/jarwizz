@@ -67,7 +67,7 @@ def detect_speed_intent(text):
         return min(1.6, round(current_speed * 1.25, 2))
     return None
 CHUNK_SIZE = 1280  # 80ms
-WAKE_THRESHOLD = 0.15
+WAKE_THRESHOLD = 0.5  # "Hey Jarvis" scores 0.8 to 1, "Hey Jarwizz" mostly more than 0.5, other speech less
 SILENCE_THRESHOLD = 0.01
 SILENCE_TIMEOUT = 1.5  # seconds of silence to stop recording
 MAX_RECORD_SECONDS = 10
@@ -214,18 +214,14 @@ def init_wakeword():
     return OwwModel(wakeword_models=["hey_jarvis"], inference_framework="onnx")
 
 
-def detect_wake_word(audio_queue, oww_model):
-    """Continuously feed audio chunks to wake-word model. Returns True on detection."""
-    while True:
-        try:
-            chunk = audio_queue.get(timeout=0.5)
-        except queue.Empty:
-            continue
-        scores = oww_model.predict(chunk)
-        for name, score in scores.items():
-            if score > WAKE_THRESHOLD:
-                return True
-    return False
+def heard_wake_word(chunk, model):
+    """True if this piece of sound completes the wake word."""
+    # The model wants 16-bit samples. The microphone's numbers from -1 to 1 would all be cut to 0, which is silence.
+    scores = model.predict((np.clip(chunk, -1, 1) * 32767).astype(np.int16))
+    if max(scores.values()) < WAKE_THRESHOLD:
+        return False
+    model.reset()  # otherwise it still remembers the word after the command, and wakes up again
+    return True
 
 
 # ── Record audio after wake ──
@@ -288,6 +284,24 @@ def record_while_held(audio_q, held_event, max_seconds=20):
     if not frames:
         return np.array([], dtype=np.float32)
     return np.concatenate(frames)
+
+
+def wait_for_command(audio_q, model, held_event):
+    """Wait for the wake word or Ctrl+Shift, whichever comes first, and record the command."""
+    flush_stale_audio(audio_q)  # Jarwizz's last answer: its own name can wake it
+    while True:
+        if held_event.is_set():
+            set_state(STATE_WOKEN)
+            return record_while_held(audio_q, held_event)
+        try:
+            chunk = audio_q.get(timeout=0.1)
+        except queue.Empty:
+            continue
+        if heard_wake_word(chunk, model):
+            set_state(STATE_WOKEN)
+            print("[VOICE] Woken! Recording command...")
+            flush_stale_audio(audio_q)
+            return record_command(audio_q)
 
 
 # ── Backend communication ──
@@ -563,7 +577,7 @@ def start_dictation_server(port=8100):
 
 def main():
     parser = argparse.ArgumentParser(description="Jarwizz Voice Service")
-    parser.add_argument("--wake", action="store_true", help="Enable wake-word detection (off by default in v1; train a custom model first)")
+    parser.add_argument("--wake", action="store_true", help="Also listen for 'Hey Jarvis' all the time")
     parser.add_argument("--always", action="store_true", help="Continuous listening (no hotkey) — legacy mode")
     parser.add_argument("--text", type=str, help="Send a text command directly (no voice)")
     parser.add_argument("--test-stop", action="store_true", help="Test stop phrase detection")
@@ -684,54 +698,9 @@ def main():
         while True:
             set_state(STATE_IDLE)
 
-            if args.wake and hotkey_mode:
-                # Both wakeword and push-to-talk active — wait for either
-                print("\n[VOICE] Waiting for 'Hey Jarvis' or Ctrl+Shift...")
-                audio_np = None
-                while audio_np is None:
-                    # Hotkey has priority — check without blocking
-                    if hotkey_event.is_set():
-                        set_state(STATE_WOKEN)
-                        audio_np = record_while_held(audio_q, hotkey_event)
-                        break
-                    try:
-                        chunk = audio_q.get(timeout=0.1)
-                    except queue.Empty:
-                        continue
-                    scores = oww.predict(chunk)
-                    for name, score in scores.items():
-                        if score > WAKE_THRESHOLD:
-                            set_state(STATE_WOKEN)
-                            print("[VOICE] Woken! Recording command...")
-                            try:
-                                speak("")
-                            except Exception:
-                                pass
-                            flush_stale_audio(audio_q)
-                            audio_np = record_command(audio_q)
-                            break
-                # audio_np is now set from either path
-            elif args.wake:
-                print("\n[VOICE] Waiting for wake word...")
-
-                # Continuous wake-word detection
-                wake_detected = detect_wake_word(audio_q, oww)
-                if not wake_detected:
-                    continue
-
-                # Woken!
-                set_state(STATE_WOKEN)
-                print("[VOICE] Woken! Recording command...")
-                try:
-                    speak("")  # silence to trigger audio device
-                except Exception:
-                    pass
-
-                # Discard buffered wake-word tail so it doesn't corrupt the command
-                flush_stale_audio(audio_q)
-
-                # Record command
-                audio_np = record_command(audio_q)
+            if args.wake:
+                print(f"\n[VOICE] Waiting for 'Hey Jarvis'{' or Ctrl+Shift' if hotkey_mode else ''}...")
+                audio_np = wait_for_command(audio_q, oww, hotkey_event)
             elif hotkey_mode:
                 set_state(STATE_IDLE)
                 print("\n[VOICE] Press & HOLD Ctrl+Shift to talk...")

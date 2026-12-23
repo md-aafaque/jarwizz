@@ -222,8 +222,8 @@ regression, 50/0), 9 (desktop control, 5/5), 10 (job assist, mock e2e).
 
 **Deferred (post-v1):**
 - **Phase 11 — Cloud model fallback** (needs an API key; for hard-reasoning cases only).
-- **Wake-word training** — v1 uses push-to-talk (hold Ctrl+Shift); a custom `hey_jarvis` model is a
-  later tuning step.
+- **Wake-word training** — v1 listens for "Hey Jarvis" with a ready-made model; one of its own for
+  "Jarwizz" is a later tuning step.
 - **Real Gmail sending** requires the user to complete the one-time OAuth in `06-SETUP-GUIDE.md` §5
   (code is ready; the `credentials.json` is account-specific).
 - **Live job submission** to real ATS sites is intentionally mock-recorded in v1.

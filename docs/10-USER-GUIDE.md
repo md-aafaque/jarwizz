@@ -34,14 +34,16 @@ dashboard in a browser instead, run `npm run dev` in `frontend/` and open http:/
 
 ## 2. Talking to Jarwizz (voice)
 
-v1 uses **push-to-talk**, not always-listening:
+- **Hold Ctrl+Shift**, speak your command, **release**. It records only while you hold the keys, so it
+  can't cut you off mid-sentence.
+- Or say **"Hey Jarvis"**, wait for the orb to light up, and speak. The recording ends after 1.5 seconds
+  of silence.
 
-1. **Hold Ctrl+Shift**.
-2. Speak your command.
-3. **Release** — it transcribes and acts.
+On Windows, `-Voice` turns the wake word on. The microphone then listens all the time, but the sound stays on
+your computer. Start with `-Voice -NoWake` to use only the keys. On Linux the wake word is off; to use it, run
+`venv/bin/python main.py --wake` in `voice-service/`.
 
-This avoids the mic always being on and stops the assistant from cutting you off mid-sentence
-(it records only while you hold the keys).
+Type commands that contain an email address, because Whisper often mishears it.
 
 What you'll hear/see:
 - `[STT]` — the transcribed command (printed in the voice terminal).
@@ -133,5 +135,5 @@ By default Gmail is **mock**. To send real email:
   the evdev backend needs your user in the `input` group
   (`sudo usermod -aG input "$USER"`, then log out and back in). Verify with
   `voice-service/venv/bin/python voice-service/hotkey.py`.
-- **Wake word not triggering:** v1 defaults to push-to-talk (Ctrl+Shift). Wake-word training is a
-  post-v1 item; run `python main.py --wake` only after training a custom model.
+- **Wake word not triggering:** it is "Hey Jarvis", not "Jarwizz". `pytest -m manual -s` in `voice-service/`
+  tests it with your microphone. If it triggers by mistake, use `-NoWake`.

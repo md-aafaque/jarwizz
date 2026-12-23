@@ -2,6 +2,7 @@
 import json
 import queue
 import socket
+import threading
 import urllib.request
 from pathlib import Path
 from types import SimpleNamespace
@@ -66,6 +67,63 @@ def test_push_to_talk_records_only_while_the_keys_are_held():
     held = iter([True, True, True, False])
     keys = SimpleNamespace(is_set=lambda: next(held))
     assert len(main.record_while_held(audio_queue(0.1, 0.2, 0.3, 0.4), keys)) == 3 * main.CHUNK_SIZE
+
+
+# ── Wake word ──
+
+class WakeModel:
+    """Hears the wake word in every piece of sound that is louder than half."""
+    def __init__(self):
+        self.heard, self.resets = [], 0
+
+    def predict(self, samples):
+        assert samples.dtype == np.int16  # openWakeWord turns decimals into silence
+        self.heard.append(int(samples[0]))
+        return {"hey_jarvis": 0.9 if samples[0] > 16384 else main.WAKE_THRESHOLD - 0.1}
+
+    def reset(self):
+        self.resets += 1
+
+
+def test_the_wake_word_model_hears_the_sound_at_its_real_volume():
+    model = WakeModel()
+    assert [main.heard_wake_word(chunk, model) for chunk in audio_queue(0.25, -2, 0.8).queue] == [False, False, True]
+    assert model.heard == [8191, -32767, 26213]
+
+
+def test_it_forgets_the_wake_word_once_it_has_heard_it():
+    model = WakeModel()
+    main.heard_wake_word(audio_queue(0.1).get(), model)
+    assert model.resets == 0
+    main.heard_wake_word(audio_queue(0.8).get(), model)
+    assert model.resets == 1
+
+
+def test_the_command_is_recorded_after_the_wake_word(monkeypatch):
+    states = []
+    monkeypatch.setattr(main, "set_state", states.append)
+    monkeypatch.setattr(main, "record_command", lambda audio_q: f"{audio_q.qsize()} pieces")
+    assert main.wait_for_command(audio_queue(0.1, 0.1, 0.8, 0.3), WakeModel(), threading.Event()) == "1 pieces"
+    assert states == [main.STATE_WOKEN]
+
+
+def test_its_own_answer_does_not_wake_it(monkeypatch):
+    model, keys = WakeModel(), threading.Event()
+    monkeypatch.setattr(main, "record_while_held", lambda audio_q, held: "keys")
+    monkeypatch.setattr(main, "record_command", lambda audio_q: "woken by its own voice")
+    predict = model.predict
+    model.predict = lambda samples: (len(model.heard) == 3 and keys.set()) or predict(samples)
+    answer = [0.8] * 20  # said while the last command ran; only the pause after it is still listened to
+    assert main.wait_for_command(audio_queue(*answer, *[0.0] * 4), model, keys) == "keys"
+    assert model.heard == [0] * 4
+
+
+def test_the_keys_work_while_it_waits_for_the_wake_word(monkeypatch):
+    model, keys = WakeModel(), threading.Event()
+    keys.set()
+    monkeypatch.setattr(main, "record_while_held", lambda audio_q, held: "keys")
+    assert main.wait_for_command(audio_queue(0.8), model, keys) == "keys"
+    assert model.heard == []
 
 
 # ── Speech to text ──
