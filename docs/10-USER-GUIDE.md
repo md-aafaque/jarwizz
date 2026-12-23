@@ -29,8 +29,8 @@ with one live pane per service (see `docs/06-SETUP-GUIDE.md` §9g).
 The model served depends on your hardware — the launchers read `backend/.env`.
 See `docs/06-SETUP-GUIDE.md` §1b for recommendations.
 
-The dashboard (chat UI) is the Vite dev server in `frontend/` — run it separately if you want the
-visual interface.
+Add `-UI` (Windows) or `--ui` (Linux) for the desktop app with the orb and the dashboard. To use the
+dashboard in a browser instead, run `npm run dev` in `frontend/` and open http://localhost:5173.
 
 ## 2. Talking to Jarwizz (voice)
 
@@ -51,7 +51,7 @@ What you'll hear/see:
 
 ### Example commands
 
-- "what is my name" → answers from memory.
+- "what is my name" → answers from your saved preferences (see §4).
 - "open notepad" → launches Notepad.
 - "search for AI news" → opens Google and searches.
 - "type hello world into the focused window" → types via desktop automation.
@@ -72,10 +72,15 @@ the assistant touches them.
 
 ## 4. Memory & preferences
 
-Tell Jarwizz facts and it remembers them for the session:
+Within a chat, Jarwizz remembers what was said before. Facts it should always know are saved as
+preferences. It does not pick them up from conversation yet, so save them through the API:
 
-- "remember my name is Aafaque" → stored as a preference.
-- "what is my name" → "Aafaque".
+```bash
+curl -X POST http://127.0.0.1:4000/preferences -H "Content-Type: application/json" \
+     -d "{\"key\":\"name\",\"value\":\"Sam\"}"
+```
+
+Then "what is my name" gives "Sam".
 
 For job applications, set your **job-seeker profile** once (API or just ask):
 
@@ -89,13 +94,13 @@ View: `GET /job/profile`. View tracked applications: `GET /job/applications`.
 ## 5. Job application assist
 
 1. Save your profile (above).
-2. Say or type: *"parse this job posting <url> and draft an application then submit it"*.
-3. Jarwizz parses the posting (title, company, skills), drafts a tailored cover letter from your
-   profile, then **pauses for approval** showing the company, role, and the full cover letter.
-4. Approve → it records the application (saved to `Desktop/jarwizz-applications/` and the tracker).
+2. Say or type what you want with the link:
+   - *"what skills does this job need <url>"* reads the posting and sums it up.
+   - *"write a cover letter for the job at <url>"* also writes a letter from your profile.
+   - *"apply to this job <url>"* also **pauses for approval** with the company, role and full letter.
+3. Approve → it saves the application to `Desktop/jarwizz-applications/` and to the list of applications.
 
-In v1, submission is recorded locally (mock) unless real Gmail is connected (see §6). Parsing works
-on any posted URL.
+Nothing is sent to the company: copy the letter into their form yourself.
 
 ## 6. Connect real Gmail (optional)
 
