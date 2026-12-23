@@ -47,7 +47,7 @@
 | Browser automation | Website/form control, DOM-aware actions | Playwright | — (stays free) |
 | Desktop control (v2) | Screenshot + mouse/keyboard loop for native apps | PyAutoGUI / open-source computer-use agent — uses `describeScreen()` from the model runtime (no separate vision integration) | — (local vision already covered by Qwen3-VL; cloud fallback only if local quality proves insufficient) |
 | Integrations | Gmail, Calendar, structured actions | Google APIs (free tier) | — |
-| Memory | Preferences, task history, RAG context | SQLite + vectra (or Chroma) | — |
+| Memory | Preferences, task history, RAG context | SQLite; semantic recall is optional and keeps its embeddings in a local file | — |
 | Guardrails | Risk classification, approval gate, logging | Custom Node middleware | — |
 
 ### Why llama.cpp + Vulkan on this hardware

@@ -99,7 +99,7 @@ passes. Read `02-ARCHITECTURE.md`, `04-UI-DESIGN-SYSTEM.md`, and
 
 **Goal**: preferences and task history persist and inform future planning.
 
-1. `backend/src/memory/store.js` — SQLite tables: `preferences`, `task_history`, plus a `vectra` index for semantic recall (e.g. "what did I say my resume summary was").
+1. `backend/src/memory/store.js` — SQLite tables: `preferences`, `task_history`, plus saved embeddings for semantic recall (e.g. "what did I say my resume summary was").
 2. On every completed task, store a compact summary + embedding in memory.
 3. Before generating a plan (Phase 1's `generatePlan`), retrieve top-k relevant memory items and inject them into the model's context.
 4. Add a simple `preferences` set/get API so things like "always CC my personal email" or saved job-application profile fields can be stored and reused.

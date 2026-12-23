@@ -160,7 +160,6 @@ mkdir backend frontend voice-service
 cd backend
 npm init -y
 npm install express dotenv ws
-npm install -D nodemon
 ```
 
 `.env`:
@@ -215,10 +214,10 @@ Repeat `npx playwright install` whenever `npm install` updates Playwright: each 
 
 Check it with `npm test`, which includes the browser actions (see §10).
 
-## 4. Local memory / vector store
+## 4. Local memory
 
 ```bash
-npm install better-sqlite3 vectra
+npm install better-sqlite3
 ```
 
 ## 5. Gmail API (free tier) — real email sending
