@@ -2,8 +2,11 @@
 import json
 import queue
 import socket
+import sys
 import threading
+import time
 import urllib.request
+from contextlib import nullcontext
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -69,6 +72,39 @@ def test_push_to_talk_records_only_while_the_keys_are_held():
     assert len(main.record_while_held(audio_queue(0.1, 0.2, 0.3, 0.4), keys)) == 3 * main.CHUNK_SIZE
 
 
+def test_either_jarwizz_talks_or_a_command_is_recorded(monkeypatch):
+    order, audio_q = [], queue.Queue()
+
+    def speak_piper(text, speed, turn, interrupted):
+        with turn:
+            hear(np.zeros((main.CHUNK_SIZE, 1)), main.CHUNK_SIZE, None, None)
+            order.append(text)
+
+    monkeypatch.setitem(sys.modules, "speak", SimpleNamespace(speak_piper=speak_piper))
+    monkeypatch.setattr(main.sd, "InputStream", lambda callback, **options: callback)
+    hear = main.microphone(audio_q)
+    with main._turn:  # as while recording
+        answer = threading.Thread(target=main.speak, args=("The answer",))
+        answer.start()
+        time.sleep(0.1)
+        hear(np.zeros((main.CHUNK_SIZE, 1)), main.CHUNK_SIZE, None, None)
+        order.append("the end of the recording")
+    answer.join(10)
+    assert order == ["the end of the recording", "The answer"]
+    assert audio_q.qsize() == 1  # without its own voice
+
+
+@pytest.mark.parametrize("keys_held, wanted, expected", [(False, True, False), (True, True, True), (False, False, True)])
+def test_the_keys_and_a_decision_interrupt_it(monkeypatch, keys_held, wanted, expected):
+    seen, keys = [], threading.Event()
+    if keys_held:
+        keys.set()
+    monkeypatch.setattr(main, "hotkey_event", keys)
+    monkeypatch.setitem(sys.modules, "speak", SimpleNamespace(speak_piper=lambda text, interrupted, **options: seen.append(interrupted())))
+    main.speak("A long question", wanted=lambda: wanted)
+    assert seen == [expected]
+
+
 # ── Wake word ──
 
 class WakeModel:
@@ -107,23 +143,23 @@ def test_the_command_is_recorded_after_the_wake_word(monkeypatch):
     assert states == [main.STATE_WOKEN]
 
 
-def test_its_own_answer_does_not_wake_it(monkeypatch):
-    model, keys = WakeModel(), threading.Event()
-    monkeypatch.setattr(main, "record_while_held", lambda audio_q, held: "keys")
-    monkeypatch.setattr(main, "record_command", lambda audio_q: "woken by its own voice")
-    predict = model.predict
-    model.predict = lambda samples: (len(model.heard) == 3 and keys.set()) or predict(samples)
-    answer = [0.8] * 20  # said while the last command ran; only the pause after it is still listened to
-    assert main.wait_for_command(audio_queue(*answer, *[0.0] * 4), model, keys) == "keys"
-    assert model.heard == [0] * 4
+def test_a_command_that_directly_follows_the_wake_word_is_recorded(monkeypatch):
+    monkeypatch.setattr(main, "record_command", lambda audio_q: f"{audio_q.qsize()} pieces")
+    # Said while the command before was still being transcribed, so all of it is waiting already
+    assert main.wait_for_command(audio_queue(0.1, 0.8, *[0.3] * 20), WakeModel(), threading.Event()) == "20 pieces"
 
 
-def test_the_keys_work_while_it_waits_for_the_wake_word(monkeypatch):
-    model, keys = WakeModel(), threading.Event()
-    keys.set()
-    monkeypatch.setattr(main, "record_while_held", lambda audio_q, held: "keys")
-    assert main.wait_for_command(audio_queue(0.8), model, keys) == "keys"
-    assert model.heard == []
+@pytest.mark.parametrize("model", [None, WakeModel()])
+def test_sound_does_not_pile_up_while_it_waits_for_the_keys(monkeypatch, model):
+    room = audio_queue(*np.linspace(0, 0.4, 100))
+    keys = SimpleNamespace(is_set=room.empty)
+    monkeypatch.setattr(main, "record_while_held", lambda audio_q, held: np.full(main.CHUNK_SIZE, 0.7))
+    recorded = main.wait_for_command(room, model, keys)
+    assert recorded[::main.CHUNK_SIZE].tolist() == pytest.approx([0.4, 0.7])  # the first word can begin before the keys are noticed
+
+
+def test_it_stops_waiting_when_that_is_not_wanted_anymore():
+    assert main.wait_for_command(audio_queue(), None, threading.Event(), wanted=lambda: False) is None
 
 
 # ── Speech to text ──
@@ -184,10 +220,13 @@ def test_long_replies_are_shown_not_read_out(backend, monkeypatch, result, said)
     assert spoken == [said]
 
 
-def test_a_missing_backend_is_reported_not_raised():
+def test_a_missing_backend_is_reported_not_raised(monkeypatch):
+    spoken = []
+    monkeypatch.setattr(main, "speak", spoken.append)
     assert "error" in main.send_command("hello")
     assert main.approve_step("1") is False
-    main.send_stop()
+    main.stop_everything()
+    assert spoken[0].startswith("I could not stop it")
 
 
 def test_the_voice_chat_is_reused(backend):
@@ -203,6 +242,78 @@ def test_the_voice_chat_is_created_when_missing(backend):
     assert backend.requests[-1] == ("POST /chats", {"title": "Voice Session"})
 
 
+# ── A whole conversation ──
+
+DONE = object()  # the command that is running ends now
+
+
+class Said(str):
+    def __len__(self):
+        return main.SAMPLE_RATE  # like a recording of one second
+
+
+@pytest.fixture
+def conversation(monkeypatch, backend):
+    """Runs the main loop with these recordings. Returns the commands it sent, and what Jarwizz said."""
+    def run(*recordings):
+        sent, spoken, deaf, said, finished = [], [], [], iter(recordings), threading.Event()
+
+        def wait_for_command(audio_q, model, held, wanted=None):
+            recording = next(said, None)
+            if recording is None:
+                raise KeyboardInterrupt
+            if recording is not DONE:
+                return Said(recording)
+            assert wanted, "no command is running"
+            finished.set()
+            while wanted():
+                pass
+
+        def send_command(text):
+            sent.append(text)
+            if not finished.wait(5):
+                deaf.append(text)
+            finished.clear()
+            return {"reply": f"Done: {text}"}
+
+        backend.replies = {"POST /stop": {"status": "stopped"}}
+        monkeypatch.setattr("sys.argv", ["main.py"])
+        monkeypatch.setattr(main._hotkey, "start", lambda event: "nothing")
+        monkeypatch.setattr(main, "microphone", lambda audio_q: nullcontext())
+        monkeypatch.setattr(main.time, "sleep", lambda seconds: None)
+        for name in ("ws_listener", "ensure_voice_chat", "start_dictation_server"):
+            monkeypatch.setattr(main, name, lambda: None)
+        monkeypatch.setattr(main, "wait_for_command", wait_for_command)
+        monkeypatch.setattr(main, "transcribe", lambda recording: (str(recording), 1.0))
+        monkeypatch.setattr(main, "send_command", send_command)
+        monkeypatch.setattr(main, "speak", lambda text, **options: spoken.append(text))
+        with pytest.raises(KeyboardInterrupt):
+            main.main()
+        assert deaf == [], "nobody listened while this command ran"
+        finished.set()
+        return sent, spoken
+    return run
+
+
+def test_stop_is_heard_while_a_command_runs(conversation, backend):
+    assert conversation("Open Notepad.", "Jarwizz, stop.") == (["Open Notepad."], ["Stopped."])
+    assert backend.requests == [("POST /stop", None)]
+
+
+def test_only_stop_counts_while_a_command_runs(conversation, backend):
+    sent, spoken = conversation("Open Notepad.", "Open Paint.", "", DONE, "Open Word.", DONE)
+    assert sent == ["Open Notepad.", "Open Word."]
+    assert spoken == ["I'm still working on that. Say stop to cancel it.", "Done: Open Notepad.", "Done: Open Word."]
+    assert backend.requests == []
+
+
+def test_an_answer_to_an_approval_is_not_a_command(conversation, monkeypatch):
+    monkeypatch.setattr(main, "_asked_about", "42")
+    with main._approval_lock:  # as while it listens for the answer
+        assert conversation("Yes.", "Open Notepad.", "No, don't.", DONE) == (["Open Notepad."], ["Done: Open Notepad."])
+    assert main.current_state == main.STATE_AWAITING_APPROVAL
+
+
 # ── Approving by voice ──
 
 def test_an_approval_request_is_read_out_and_then_listened_for(monkeypatch):
@@ -214,16 +325,14 @@ def test_an_approval_request_is_read_out_and_then_listened_for(monkeypatch):
         def recv(self):
             return next(self.messages, None) or (_ for _ in ()).throw(KeyboardInterrupt)
 
-    spoken, asked, states = [], queue.Queue(), []
-    monkeypatch.setattr(main, "set_state", states.append)
+    asked = queue.Queue()
     monkeypatch.setattr(main.websocket, "create_connection", lambda url: Socket())
-    monkeypatch.setattr(main, "speak", lambda text, speed=None: (spoken.append(text), states.append(main.STATE_RESPONSE)))
-    monkeypatch.setattr(main, "listen_for_approval", asked.put)
+    monkeypatch.setattr(main, "ask_for_approval", lambda *step_and_question: asked.put(step_and_question))
     with pytest.raises(KeyboardInterrupt):
         main.ws_listener()
-    assert spoken[0].startswith("I need your approval to delete C:\\notes.txt.")
-    assert asked.get(timeout=30) == "42"
-    assert states[-1] == main.STATE_AWAITING_APPROVAL
+    step, question = asked.get(timeout=30)
+    assert step == "42"
+    assert question.startswith("I need your approval to delete C:\\notes.txt.")
 
 
 def test_a_click_ends_the_listening(monkeypatch):
@@ -243,6 +352,17 @@ def test_a_click_ends_the_listening(monkeypatch):
     assert list(main.sentences(audio_queue(0.5, *[0] * 6), 1, wanted=lambda: main._asked_about == "42")) == []
 
 
+def test_a_click_ends_the_question(monkeypatch):
+    def speak(question, wanted):
+        assert wanted()
+        main._asked_about = None  # the click
+        assert not wanted()
+
+    monkeypatch.setattr(main, "speak", speak)
+    monkeypatch.setattr(main, "_asked_about", "42")
+    main.ask_for_approval("42", "May I?")  # fails if it tries to listen
+
+
 def test_sentences_are_split_at_pauses_and_none_is_missed():
     said = audio_queue(*[0] * 9, 0.5, 0, 0.5, *[0] * 6, 0.3, *[0] * 8, 0.4)
     assert [len(piece) // main.CHUNK_SIZE for piece in main.sentences(said, said.qsize() * 0.08)] == [3 + 3 + 6, 7, 2 + 1]
@@ -250,7 +370,7 @@ def test_sentences_are_split_at_pauses_and_none_is_missed():
 
 @pytest.fixture
 def answer(monkeypatch):
-    """Returns what listen_for_approval does when it hears these sentences."""
+    """Returns what ask_for_approval does when it hears these sentences."""
     def run(*sentences):
         decisions, heard = [], iter(sentences)
 
@@ -259,6 +379,7 @@ def answer(monkeypatch):
                 self.callback = callback
 
             def __enter__(self):
+                assert main.current_state == main.STATE_AWAITING_APPROVAL
                 for level in ([0.5] + [0] * 6) * len(sentences):
                     self.callback(np.full((main.CHUNK_SIZE, 1), level, dtype=np.float32), main.CHUNK_SIZE, None, None)
 
@@ -268,13 +389,12 @@ def answer(monkeypatch):
         monkeypatch.setattr(main.sd, "InputStream", Microphone)
         monkeypatch.setattr(main, "APPROVAL_SECONDS", len(sentences) * 7 * 0.08)
         monkeypatch.setattr(main.time, "sleep", lambda seconds: None)
-        monkeypatch.setattr(main, "speak", lambda text, speed=None: None)
+        monkeypatch.setattr(main, "speak", lambda text, **options: main.set_state(main.STATE_RESPONSE))
         monkeypatch.setattr(main, "transcribe", lambda audio: (next(heard), 1.0))
         monkeypatch.setattr(main, "approve_step", lambda step: decisions.append("approved"))
         monkeypatch.setattr(main, "reject_step", lambda step: decisions.append("rejected"))
         monkeypatch.setattr(main, "_asked_about", "42")
-        main._tts_finished.set()
-        main.listen_for_approval("42")
+        main.ask_for_approval("42", "May I?")
         return decisions
     return run
 

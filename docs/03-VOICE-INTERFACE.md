@@ -50,6 +50,9 @@
 
 - "Jarwizz, stop" (or similar) should be recognized as a priority phrase that immediately halts any in-progress task, independent of the normal wake-word → command flow. Treat it almost like a second, always-armed wake word tied directly to the kill switch in `05-SAFETY-AND-GUARDRAILS.md`.
 
+- **As built:** "stop" needs the wake word or Ctrl+Shift first, like any command, but it is also heard while a command
+  runs or waits for approval. An always-armed "stop" would need a wake word model of its own.
+
 ## 8. Performance notes
 
 - Keep the wake-word model resident and lightweight — this is what runs 24/7, so it must not meaningfully load your CPU/GPU at idle.

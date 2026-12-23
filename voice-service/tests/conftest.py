@@ -16,7 +16,7 @@ def pytest_configure(config):
         def no_audio(*args, **kwargs):
             raise AssertionError("this test tried to use an audio device")
 
-        sys.modules["sounddevice"] = SimpleNamespace(rec=no_audio, play=no_audio, InputStream=no_audio, wait=lambda: None)
+        sys.modules["sounddevice"] = SimpleNamespace(rec=no_audio, play=no_audio, InputStream=no_audio, wait=lambda: None, stop=lambda: None)
 
 
 @pytest.fixture(autouse=True)

@@ -8,6 +8,9 @@ Voice selection and speed are env-configurable:
                  < 1.0 speaks faster, > 1.0 slower (Piper's length_scale)
 """
 import os
+import time
+from contextlib import nullcontext
+
 import numpy as np
 import sounddevice as sd
 MODEL_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "models")
@@ -35,8 +38,8 @@ def _get_model():
     return _model
 
 
-def speak_piper(text, speed=None):
-    """Synthesize text with Piper and play through speakers."""
+def speak_piper(text, speed=None, turn=nullcontext(), interrupted=lambda: False):
+    """Synthesize text with Piper and play through speakers when it is its turn. Ends early once it is interrupted."""
     if not text or not text.strip():
         return
 
@@ -59,8 +62,14 @@ def speak_piper(text, speed=None):
     raw = b"".join(chunks)
     audio = np.frombuffer(raw, dtype=np.int16).astype(np.float32) / 32768.0
 
-    sd.play(audio, samplerate=sample_rate)
-    sd.wait()
+    with turn:
+        sd.play(audio, samplerate=sample_rate)
+        end = time.monotonic() + len(audio) / sample_rate
+        while time.monotonic() < end:
+            if interrupted():
+                return sd.stop()
+            time.sleep(0.05)
+        sd.wait()
 
 
 if __name__ == "__main__":
