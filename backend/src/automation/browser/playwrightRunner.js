@@ -2,12 +2,15 @@ const { chromium } = require('playwright');
 const path = require('path');
 const fs = require('fs');
 
-const SCREENSHOT_DIR = path.join(__dirname, '..', '..', '..', 'screenshots');
+const { DATA_DIR, MOCK } = require('../../config');
+
+const SCREENSHOT_DIR = path.join(DATA_DIR, 'screenshots');
 
 let browser = null;
 let context = null;
 
 async function getBrowser() {
+  if (MOCK) throw new Error('the browser is disabled in mock mode');
   if (!browser) {
     browser = await chromium.launch({ headless: false });
   }

@@ -11,8 +11,7 @@ const fs = require('fs');
 const { newPage, closeBrowser } = require('../browser/playwrightRunner');
 const { completeJson, complete } = require('../../model/llamacppClient');
 const { getJobProfile, addApplication } = require('../../memory/store');
-
-const APPLICATIONS_DIR = path.join(require('os').homedir(), 'Desktop', 'jarwizz-applications');
+const { APPLICATIONS_DIR } = require('../../config');
 
 async function parseListing(url) {
   if (!url || !/^(https?|file):\/\//i.test(url)) throw new Error('parseListing: invalid url');
@@ -33,7 +32,7 @@ async function parseListing(url) {
     );
     return { url, ...fields, parsed_at: new Date().toISOString() };
   } finally {
-    try { await closeBrowser(); } catch (e) {}
+    try { await closeBrowser(); } catch {}
   }
 }
 

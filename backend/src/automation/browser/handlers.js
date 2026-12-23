@@ -23,7 +23,7 @@ function sanitizeSelector(sel) {
 /**
  * Smart click: tries CSS selector first, then getByText, then getByRole('link').
  */
-async function smartClick(page, selectorStr, timeout) {
+async function smartClick(page, selectorStr) {
   const sel = sanitizeSelector(selectorStr);
   const hasRealSelector = sel && !sel.includes('""') && !sel.includes("''");
 
@@ -63,7 +63,7 @@ async function smartClick(page, selectorStr, timeout) {
   // try any visible link containing meaningful text (e.g. "More information")
   if (hasRealSelector) {
     // Extract human words from a CSS-ish selector string
-    const words = selectorStr.replace(/[\[\]'"=a-zA-Z-]*href[^\]]*\]?/g, ' ')
+    const words = selectorStr.replace(/[[\]'"=a-zA-Z-]*href[^\]]*\]?/g, ' ')
       .replace(/[^a-zA-Z\s]/g, ' ')
       .split(/\s+/)
       .filter(w => w.length > 3 && !['href', 'class', 'name', 'type', 'input', 'button', 'link'].includes(w.toLowerCase()));
@@ -152,14 +152,6 @@ async function smartType(page, selectorStr, text, timeout) {
   throw new Error(`Could not find input field${selectorStr ? ` matching "${selectorStr}"` : ''}`);
 }
 
-/**
- * After typing in a search box, press Enter to submit.
- * Called by browser_type handler for search-like pages.
- */
-async function pressEnter(page) {
-  await page.keyboard.press('Enter');
-}
-
 async function executeBrowserAction(actionType, payload, sharedPage) {
   const page = sharedPage || await newPage();
 
@@ -188,7 +180,7 @@ async function executeBrowserAction(actionType, payload, sharedPage) {
           await page.waitForTimeout(500).catch(() => {});
         }
         screenshotBefore = await shot('before-click');
-        await smartClick(page, payload.selector || payload.target, BROWSER_TIMEOUT);
+        await smartClick(page, payload.selector || payload.target);
         await page.waitForLoadState('domcontentloaded').catch(() => {});
         screenshotAfter = await shot('after-click');
         output = { clicked: payload.selector || payload.target, url: page.url() };
