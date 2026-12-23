@@ -7,7 +7,7 @@ import LogViewer from './components/LogViewer';
 import TitleBar from './components/TitleBar';
 
 const API = '';
-const WS_URL = 'ws://localhost:4000/ws';
+const WS_URL = 'ws://127.0.0.1:4000/ws';
 
 export default function App() {
   const [orbState, setOrbState] = useState('idle');

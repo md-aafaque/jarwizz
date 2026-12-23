@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import OrbCore from '../components/orb/OrbCore';
 import useAudioAnalyser from '../hooks/useAudioAnalyser';
 
-const WS_URL = 'ws://localhost:4000/ws';
+const WS_URL = 'ws://127.0.0.1:4000/ws';
 const DOCK_KEY = 'jarwizz-dock';
 
 function loadDock() {
