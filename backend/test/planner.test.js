@@ -38,6 +38,17 @@ test('greetings and the clock are answered without the model', async () => {
   assert.equal(model.requests.length, 0);
 });
 
+test('a spoken command works like a typed one, although Whisper adds capitals and full stops', async () => {
+  assert.match((await generatePlan('Hello Jarwizz.'))._reply, /help/);
+  assert.match((await generatePlan('Thank you.'))._reply, /welcome/);
+  assert.match((await generatePlan('Good morning!'))._reply, /assist/);
+  assert.match((await generatePlan('Send an email to sam@example.com.'))._reply, /What should the email say/);
+  const [draft] = (await generatePlan('Send an email to sam@example.com, saying I will be ten minutes late.')).steps;
+  assert.equal(draft.payload.to, 'sam@example.com');
+  assert.equal(draft.payload.body, 'I will be ten minutes late.');
+  assert.equal(model.requests.length, 0);
+});
+
 test('a request to the model does not go out on a connection that is just closing', async () => {
   // Model servers close idle connections. This one does it at the worst moment: when the next request arrives.
   const used = new WeakSet();

@@ -5,7 +5,8 @@
 
   Usage:
     .\scripts\start-jarwizz.ps1              # model + backend
-    .\scripts\start-jarwizz.ps1 -Voice       # + voice service
+    .\scripts\start-jarwizz.ps1 -Voice       # + voice service: "Hey Jarvis" or hold Ctrl+Shift
+    .\scripts\start-jarwizz.ps1 -Voice -NoWake   # only Ctrl+Shift, so it doesn't listen all the time
     .\scripts\start-jarwizz.ps1 -UI          # + desktop shell (orb + dashboard)
     .\scripts\start-jarwizz.ps1 -Voice -UI   # everything
     .\scripts\start-jarwizz.ps1 -Logs        # open combined log viewer (tmux-style)
@@ -15,6 +16,7 @@
 #>
 param(
   [switch]$Voice,
+  [switch]$NoWake,
   [switch]$UI,
   [switch]$Logs
 )
@@ -114,7 +116,7 @@ Write-Host ('[LAUNCH] Backend up. gmail=' + $health.gmail) -ForegroundColor Gree
 
 # ---- 3. Voice (optional) ----
 if ($Voice) {
-  Write-Host '[LAUNCH] Starting voice service (push-to-talk + hey_jarvis wake word)...' -ForegroundColor Cyan
+  Write-Host '[LAUNCH] Starting voice service...' -ForegroundColor Cyan
   $venvPy = Join-Path $VoiceDir 'venv' | Join-Path -ChildPath 'Scripts' | Join-Path -ChildPath 'python.exe'
   if (Test-Path $venvPy) {
     $vOut = Join-Path $RunDir 'voice.log'
@@ -131,12 +133,17 @@ if ($Voice) {
       if (-not (Test-Path $voiceFile)) { Write-Warning "No voice at $voiceFile - replies will be printed, not spoken." }
     }
     $env:JARWIZZ_SPEED = '0.90'
-    # --wake enables the pretrained hey_jarvis wake word, no training needed
-    $voiceArgs = @('-u', 'main.py', '--wake')
     # python -u: unbuffered stdout so the log file updates live
+    $voiceArgs = @('-u', 'main.py')
+    $howToTalk = 'Hold Ctrl+Shift to talk'
+    if (-not $NoWake) {
+      # The pretrained hey_jarvis wake word, no training needed
+      $voiceArgs += '--wake'
+      $howToTalk = 'Say "Hey Jarvis" or hold Ctrl+Shift to talk'
+    }
     Start-Process -FilePath $venvPy -ArgumentList $voiceArgs -WorkingDirectory $VoiceDir `
       -WindowStyle Hidden -RedirectStandardOutput $vOut -RedirectStandardError $vErr
-    Write-Host ('[LAUNCH] Voice service started (log: .run\voice.log). Say "hey Jarvis" or hold Ctrl+Shift to talk. Voice: ' + $env:JARWIZZ_VOICE) -ForegroundColor Green
+    Write-Host ('[LAUNCH] Voice service started (log: .run\voice.log). ' + $howToTalk + '. Voice: ' + $env:JARWIZZ_VOICE) -ForegroundColor Green
   } else {
     Write-Warning ('Voice venv not found at ' + $venvPy + ' - skipping voice launch.')
   }

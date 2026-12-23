@@ -67,7 +67,7 @@ def detect_speed_intent(text):
         return min(1.6, round(current_speed * 1.25, 2))
     return None
 CHUNK_SIZE = 1280  # 80ms
-WAKE_THRESHOLD = 0.15
+WAKE_THRESHOLD = 0.5  # "Hey Jarvis" scores 0.8 to 1, "Hey Jarwizz" mostly more than 0.5, other speech less
 SILENCE_THRESHOLD = 0.01
 SILENCE_TIMEOUT = 1.5  # seconds of silence to stop recording
 MAX_RECORD_SECONDS = 10
@@ -175,6 +175,10 @@ def speak(text, speed=None):
 
 _whisper_model = None
 
+# Shows Whisper how to write the name, which it otherwise hears as "Charles" or "John was". When a sound is
+# unclear, Whisper sometimes repeats this text, so it must not contain a command.
+STT_SAMPLE = "Hello Jarwizz. Thank you, Jarwizz."
+
 
 def get_whisper_model():
     global _whisper_model
@@ -191,6 +195,7 @@ def transcribe(audio_np):
         segments, info = model.transcribe(
             audio_np,
             language="en",
+            initial_prompt=STT_SAMPLE,
             condition_on_previous_text=False,  # prevents first-word repetition loops
             vad_filter=True,                    # trims leading noise/silence artifacts
             vad_parameters={"min_silence_duration_ms": 250},
@@ -209,18 +214,14 @@ def init_wakeword():
     return OwwModel(wakeword_models=["hey_jarvis"], inference_framework="onnx")
 
 
-def detect_wake_word(audio_queue, oww_model):
-    """Continuously feed audio chunks to wake-word model. Returns True on detection."""
-    while True:
-        try:
-            chunk = audio_queue.get(timeout=0.5)
-        except queue.Empty:
-            continue
-        scores = oww_model.predict(chunk)
-        for name, score in scores.items():
-            if score > WAKE_THRESHOLD:
-                return True
-    return False
+def heard_wake_word(chunk, model):
+    """True if this piece of sound completes the wake word."""
+    # The model wants 16-bit samples. The microphone's numbers from -1 to 1 would all be cut to 0, which is silence.
+    scores = model.predict((np.clip(chunk, -1, 1) * 32767).astype(np.int16))
+    if max(scores.values()) < WAKE_THRESHOLD:
+        return False
+    model.reset()  # otherwise it still remembers the word after the command, and wakes up again
+    return True
 
 
 # ── Record audio after wake ──
@@ -283,6 +284,24 @@ def record_while_held(audio_q, held_event, max_seconds=20):
     if not frames:
         return np.array([], dtype=np.float32)
     return np.concatenate(frames)
+
+
+def wait_for_command(audio_q, model, held_event):
+    """Wait for the wake word or Ctrl+Shift, whichever comes first, and record the command."""
+    flush_stale_audio(audio_q)  # Jarwizz's last answer: its own name can wake it
+    while True:
+        if held_event.is_set():
+            set_state(STATE_WOKEN)
+            return record_while_held(audio_q, held_event)
+        try:
+            chunk = audio_q.get(timeout=0.1)
+        except queue.Empty:
+            continue
+        if heard_wake_word(chunk, model):
+            set_state(STATE_WOKEN)
+            print("[VOICE] Woken! Recording command...")
+            flush_stale_audio(audio_q)
+            return record_command(audio_q)
 
 
 # ── Backend communication ──
@@ -394,47 +413,78 @@ def spoken_answer(text):
     return True if agrees and YES_WORDS.union(FILLER_WORDS).issuperset(words) else None
 
 
+APPROVAL_SECONDS = 20  # how long it listens for the answer
 _approval_lock = threading.Lock()
 _tts_finished = threading.Event()  # set when the approval prompt finished playing
+_asked_about = None  # the step whose approval is still open
 
 
-def listen_for_approval(step_id, max_attempts=4):
-    """Record short clips and answer a pending approval by voice.
-    Runs in its own thread with a one-shot recording (not the shared queue,
-    which belongs to the wake-word loop)."""
-    if not step_id or not _approval_lock.acquire(blocking=False):
+def sentences(audio_q, seconds, wanted=lambda: True):
+    """Yields what is said within this time, piece by piece, split at pauses of half a second.
+    Nothing is missed while the caller transcribes a piece, because the queue keeps filling."""
+    said, quiet = [], None  # quiet: silent chunks since the last sound, None before the first one
+    for _ in range(round(seconds * SAMPLE_RATE / CHUNK_SIZE)):
+        try:
+            chunk = audio_q.get(timeout=2)
+        except queue.Empty:
+            return  # the microphone stopped
+        if not wanted():
+            return
+        said.append(chunk)
+        if np.max(np.abs(chunk)) >= SILENCE_THRESHOLD:
+            quiet = 0
+        elif quiet is None:
+            said = said[-3:]  # the moment before the first sound belongs to it
+        else:
+            quiet += 1
+        if quiet is not None and (quiet >= 6 or len(said) >= 60):
+            yield np.concatenate(said)
+            said, quiet = [], None
+    if quiet is not None:
+        yield np.concatenate(said)
+
+
+def said_meanwhile(audio_q):
+    """What was recorded while the last piece was being transcribed, or None if that was silence."""
+    chunks = []
+    while not audio_q.empty():
+        chunks.append(audio_q.get())
+    return np.concatenate(chunks) if chunks and np.max(np.abs(chunks)) >= SILENCE_THRESHOLD else None
+
+
+def listen_for_approval(step_id):
+    """Answer a pending approval by voice. Runs in its own thread with its own recording,
+    because the shared queue belongs to the main loop."""
+    # The step before may have been decided by a click a moment ago. Then its thread is about to end.
+    if not step_id or not _approval_lock.acquire(timeout=10):
         return
 
-    print(f"  [APPROVAL] Listening for yes/no (step {step_id[:8]})...")
+    def undecided():
+        return _asked_about == step_id
+
+    audio_q = queue.Queue()
     try:
         # Don't record our own TTS prompt — wait until it finished playing
         _tts_finished.wait(timeout=15)
         time.sleep(0.4)
 
-        for attempt in range(max_attempts):
-            recording = sd.rec(int(2.5 * SAMPLE_RATE), samplerate=SAMPLE_RATE, channels=1, dtype="float32")
-            sd.wait()
-            audio_np = recording.flatten().astype(np.float32)
-
-            if np.max(np.abs(audio_np)) < SILENCE_THRESHOLD:
-                continue
-
-            text, _conf = transcribe(audio_np)
-            lower = text.lower().strip()
-            print(f"  [APPROVAL STT] '{lower}'")
-            if not lower:
-                continue
-
-            answer = spoken_answer(text)
-            if answer is True:
-                print("  [APPROVAL] -> approved")
-                speak("Approved.")
-                approve_step(step_id)
-                return
-            if answer is False:
-                print("  [APPROVAL] -> rejected")
-                speak("Rejected.")
-                reject_step(step_id)
+        print(f"  [APPROVAL] Listening for yes/no (step {step_id[:8]})...")
+        with sd.InputStream(samplerate=SAMPLE_RATE, channels=1, dtype="float32", blocksize=CHUNK_SIZE,
+                            callback=lambda sound, *_: audio_q.put(sound.copy().flatten())):
+            for sentence in sentences(audio_q, APPROVAL_SECONDS, undecided):
+                text, _conf = transcribe(sentence)
+                print(f"  [APPROVAL STT] '{text}'")
+                answer = spoken_answer(text)
+                more = said_meanwhile(audio_q) if answer else None
+                if more is not None:  # "Yes..." may go on with "wait, no!"
+                    text, _conf = transcribe(more)
+                    print(f"  [APPROVAL STT] '{text}'")
+                    answer = spoken_answer(text) is not False
+                if answer is None or not undecided():
+                    continue
+                print(f"  [APPROVAL] -> {'approved' if answer else 'rejected'}")
+                speak("Approved." if answer else "Rejected.")
+                (approve_step if answer else reject_step)(step_id)
                 return
     finally:
         _approval_lock.release()
@@ -466,6 +516,7 @@ def handle_low_confidence(text, conf):
 
 def ws_listener():
     """Connect to backend WebSocket and react to events."""
+    global _asked_about
     while True:
         try:
             # No recv timeout — blocking receive avoids reconnect churn that
@@ -485,12 +536,17 @@ def ws_listener():
                     summary = data.get("summary") or data.get("description") or "do something"
                     desc = summary[:1].lower() + summary[1:]
                     step_id = data.get("step_id", "")
+                    _asked_about = step_id
                     _tts_finished.clear()
                     speak(f"I need your approval to {desc}. Say yes to proceed, or no to cancel.")
                     _tts_finished.set()
+                    set_state(STATE_AWAITING_APPROVAL)  # speaking has changed it
                     threading.Thread(
                         target=listen_for_approval, args=(step_id,), daemon=True
                     ).start()
+
+                elif event == "stop" or (event in ("step_approved", "step_rejected") and data.get("step_id") == _asked_about):
+                    _asked_about = None  # decided, perhaps by a click, so stop listening for the answer
 
                 elif event == "step_completed":
                     set_state(STATE_EXECUTING)
@@ -558,7 +614,7 @@ def start_dictation_server(port=8100):
 
 def main():
     parser = argparse.ArgumentParser(description="Jarwizz Voice Service")
-    parser.add_argument("--wake", action="store_true", help="Enable wake-word detection (off by default in v1; train a custom model first)")
+    parser.add_argument("--wake", action="store_true", help="Also listen for 'Hey Jarvis' all the time")
     parser.add_argument("--always", action="store_true", help="Continuous listening (no hotkey) — legacy mode")
     parser.add_argument("--text", type=str, help="Send a text command directly (no voice)")
     parser.add_argument("--test-stop", action="store_true", help="Test stop phrase detection")
@@ -679,54 +735,9 @@ def main():
         while True:
             set_state(STATE_IDLE)
 
-            if args.wake and hotkey_mode:
-                # Both wakeword and push-to-talk active — wait for either
-                print("\n[VOICE] Waiting for 'Hey Jarvis' or Ctrl+Shift...")
-                audio_np = None
-                while audio_np is None:
-                    # Hotkey has priority — check without blocking
-                    if hotkey_event.is_set():
-                        set_state(STATE_WOKEN)
-                        audio_np = record_while_held(audio_q, hotkey_event)
-                        break
-                    try:
-                        chunk = audio_q.get(timeout=0.1)
-                    except queue.Empty:
-                        continue
-                    scores = oww.predict(chunk)
-                    for name, score in scores.items():
-                        if score > WAKE_THRESHOLD:
-                            set_state(STATE_WOKEN)
-                            print("[VOICE] Woken! Recording command...")
-                            try:
-                                speak("")
-                            except Exception:
-                                pass
-                            flush_stale_audio(audio_q)
-                            audio_np = record_command(audio_q)
-                            break
-                # audio_np is now set from either path
-            elif args.wake:
-                print("\n[VOICE] Waiting for wake word...")
-
-                # Continuous wake-word detection
-                wake_detected = detect_wake_word(audio_q, oww)
-                if not wake_detected:
-                    continue
-
-                # Woken!
-                set_state(STATE_WOKEN)
-                print("[VOICE] Woken! Recording command...")
-                try:
-                    speak("")  # silence to trigger audio device
-                except Exception:
-                    pass
-
-                # Discard buffered wake-word tail so it doesn't corrupt the command
-                flush_stale_audio(audio_q)
-
-                # Record command
-                audio_np = record_command(audio_q)
+            if args.wake:
+                print(f"\n[VOICE] Waiting for 'Hey Jarvis'{' or Ctrl+Shift' if hotkey_mode else ''}...")
+                audio_np = wait_for_command(audio_q, oww, hotkey_event)
             elif hotkey_mode:
                 set_state(STATE_IDLE)
                 print("\n[VOICE] Press & HOLD Ctrl+Shift to talk...")

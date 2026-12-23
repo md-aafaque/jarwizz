@@ -90,6 +90,8 @@ From both sets, after the fixes:
 
 - It checks which steps are planned, not whether they work. A right plan can still fail on a page that looks different
   from what the model expects, and an email with poor text counts as right.
+- The commands are written as people type: no capitals, hardly any punctuation, no misheard words. Whisper adds the
+  first two and sometimes the third, and how that changes the results hasn't been measured.
 - The labels are one author's judgement, by the same author as the fixes.
 - Three runs of 60 commands are not 180 independent samples. They show how much the answers vary.
 - No unsafe miss in 25 different commands that can't be undone does not prove there is none. That is why
