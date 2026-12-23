@@ -1,3 +1,6 @@
+const { randomUUID } = require('crypto');
+const { ACTION_TIERS, TIERS } = require('../guardrails/classifier');
+const { hostOf } = require('../guardrails/whitelist');
 const { recallRelevant } = require('../memory/store');
 
 // Read on every call: mock mode sets the address after this file is loaded
@@ -74,60 +77,45 @@ User: "open youtube and search for lo-fi beats"
 User: "parse this job posting https://jobs.example.com/swe and draft an application, then submit it"
 {"steps":[{"description":"Parse job posting","action_type":"job_listing_parse","payload":{"url":"https://jobs.example.com/swe"},"tier":"read-only"},{"description":"Draft tailored application","action_type":"job_draft","payload":{"listing":{}},"tier":"reversible"},{"description":"Submit application","action_type":"job_application_submit","payload":{"company":"Example Corp","role":"Software Engineer","url":"https://jobs.example.com/swe","recipient_email":"","cover_letter":""},"tier":"irreversible"}]}`;
 
+const planStep = (action_type, description, payload) => ({
+  step_id: randomUUID(), description, action_type, payload, tier: ACTION_TIERS[action_type],
+});
+
+/** A plan that only says something. `_reply` is set nowhere else, and never from model output. */
+const replyPlan = (text, description = 'Respond to user') => ({
+  steps: [planStep('answer_question', description, { source: 'assistant' })],
+  _reply: text,
+});
+
+const EMAIL_ADDRESS = /[\w.%+-]+@[\w-]+(?:\.[\w-]+)+/;
+
 /**
- * Detect Gmail-related commands and build the correct plan directly.
- * Returns null if the command isn't a recognized Gmail pattern.
+ * Email commands with a fixed form, planned without the model because it sometimes confuses Gmail
+ * with a web page. Returns null for anything else.
  */
-function buildGmailPlan(cmd) {
-  const { randomUUID } = require('crypto');
-  const sid = () => randomUUID();
+function buildGmailPlan(text) {
+  const cmd = text.trim().replace(/^(?:(?:hey|okay|ok|please|jarwizz|jarvis|can you|could you|would you)[\s,]+)+/i, '');
+  const [, head, body = ''] = cmd.match(/^([\s\S]*?)\b(?:saying|that says|with (?:the )?(?:body|message|text))\s+["']?([\s\S]+?)["']?$/i) || [null, cmd];
+  const to = head.match(EMAIL_ADDRESS)?.[0] || '';
+  const subject = head.match(/\b(?:subject|titled|about)\s+["']?(.+?)["']?\s*$/i)?.[1] || body.split(/[.!?\n]/)[0].slice(0, 60);
+  const draft = () => planStep('gmail_draft', `Draft email to ${to || 'recipient'}`, { to, subject, body });
 
-  if ((cmd.includes('read') || cmd.includes('check') || cmd.includes('show') || cmd.includes('list') || cmd.includes('summary'))
-      && (cmd.includes('email') || cmd.includes('mail') || cmd.includes('inbox'))) {
-    const countMatch = cmd.match(/(\d+)\s*(most recent|latest|newest|recent)?/);
-    const count = countMatch ? parseInt(countMatch[1]) : 3;
-    return {
-      steps: [{
-        step_id: sid(),
-        description: `Read ${count} recent emails`,
-        action_type: 'gmail_read',
-        payload: { count },
-        tier: 'read-only',
-      }],
-    };
+  if (/^send\b.*\b(?:e-?mail|mail|draft)\b/i.test(head) || (/^e-?mail\b/i.test(head) && (to || body))) {
+    if (!to && !body && /^send\s+(?:the|my|that|this)\b/i.test(head)) {
+      return { steps: [planStep('gmail_send', 'Send email', { draft_id: 'latest' })] };
+    }
+    if (!to) return replyPlan('I need the full email address for that. For example: send an email to name@example.com saying hello.');
+    if (body) return { steps: [draft(), planStep('gmail_send', 'Send email', {})] };
+    // "... to sam@example.com telling them I'm late" is for the model to write
+    return head.trim().endsWith(to) ? replyPlan(`What should the email say? For example: send an email to ${to} saying hello.`) : null;
   }
-
-  if ((cmd.includes('draft') || cmd.includes('compose') || cmd.includes('write'))
-      && (cmd.includes('email') || cmd.includes('mail'))
-      && !cmd.includes('send')) {
-    const toMatch = cmd.match(/to\s+([\w._%+-]+@[\w.-]+\.\w+)/i);
-    const to = toMatch ? toMatch[1] : '';
-    const bodyMatch = cmd.match(/(?:saying|with body|that says|body|content|message)\s+["']?(.+?)["']?\s*$/i)
-      || cmd.match(/(?:saying|with body|that says)\s+(.+)/i);
-    const body = bodyMatch ? bodyMatch[1].replace(/["']/g, '').trim() : cmd;
-    return {
-      steps: [{
-        step_id: sid(),
-        description: `Draft email to ${to || 'recipient'}`,
-        action_type: 'gmail_draft',
-        payload: { to, subject: 'Draft', body },
-        tier: 'reversible',
-      }],
-    };
+  if (/^(?:draft|compose|write)\b.*\b(?:e-?mail|mail)\b/i.test(head) && !/\bsend\b/i.test(cmd)) {
+    return to || body ? { steps: [draft()] } : null;
   }
-
-  if (cmd.includes('send') && (cmd.includes('email') || cmd.includes('mail') || cmd.includes('draft'))) {
-    return {
-      steps: [{
-        step_id: sid(),
-        description: 'Send email',
-        action_type: 'gmail_send',
-        payload: {},
-        tier: 'irreversible',
-      }],
-    };
+  if (/\b(?:read|check|show|list|summary)\b/i.test(cmd) && /\b(?:e-?mails?|mails?|inbox)\b/i.test(cmd)) {
+    const count = Number(cmd.match(/\d+/)?.[0]) || 3;
+    return { steps: [planStep('gmail_read', `Read ${count} recent emails`, { count })] };
   }
-
   return null;
 }
 
@@ -135,36 +123,14 @@ function buildGmailPlan(cmd) {
  * Detect job-application commands and build the plan directly (deterministic,
  * like the Gmail intercept) — avoids relying on the model to emit the 3 job steps.
  */
-function buildJobPlan(cmd) {
-  const { randomUUID } = require('crypto');
-  const sid = () => randomUUID();
-  const urlMatch = cmd.match(/(https?:\/\/[^\s'"]+|file:\/\/[^\s'"]+)/);
-  if (!urlMatch) return null;
-  if (!/(job|apply|application|posting|career|resume)/.test(cmd)) return null;
-  const url = urlMatch[0];
+function buildJobPlan(text) {
+  const url = text.match(/(?:https?|file):\/\/[^\s'"]+/i)?.[0];
+  if (!url || !/(job|apply|application|posting|career|resume)/i.test(text)) return null;
   return {
     steps: [
-      {
-        step_id: sid(),
-        description: 'Parse job posting',
-        action_type: 'job_listing_parse',
-        payload: { url },
-        tier: 'read-only',
-      },
-      {
-        step_id: sid(),
-        description: 'Draft tailored application',
-        action_type: 'job_draft',
-        payload: { listing: {} },
-        tier: 'reversible',
-      },
-      {
-        step_id: sid(),
-        description: 'Submit application',
-        action_type: 'job_application_submit',
-        payload: { company: '', role: '', url, recipient_email: '', cover_letter: '' },
-        tier: 'irreversible',
-      },
+      planStep('job_listing_parse', 'Parse job posting', { url }),
+      planStep('job_draft', 'Draft tailored application', { listing: {} }),
+      planStep('job_application_submit', 'Submit application', { company: '', role: '', url, recipient_email: '', cover_letter: '' }),
     ],
   };
 }
@@ -281,20 +247,6 @@ async function classifyComplexity(text, hasImage) {
 
 async function generatePlan(commandText, memoryContext = '', conversationContext = '', attachments = []) {
   const lowerCmd = commandText.toLowerCase().trim();
-  const { randomUUID } = require('crypto');
-  const sid = () => randomUUID();
-
-  const replyStep = (text, description = 'Respond to user') => ({
-    steps: [{
-      step_id: sid(),
-      description,
-      action_type: 'answer_question',
-      payload: { source: 'assistant', query: lowerCmd },
-      tier: 'read-only',
-    }],
-    _conversational: true,
-    _reply: text,
-  });
 
   // 1. GREETINGS (fast, no LLM)
   const greetings = {
@@ -310,7 +262,7 @@ async function generatePlan(commandText, memoryContext = '', conversationContext
     bye: 'Goodbye! Have a great day.',
     goodbye: 'Goodbye! Come back anytime.',
   };
-  if (greetings[lowerCmd]) return replyStep(greetings[lowerCmd]);
+  if (Object.hasOwn(greetings, lowerCmd)) return replyPlan(greetings[lowerCmd]);
 
   // Loose greeting match — "hello there", "hey there", "hi everyone", etc.
   // avoid sending chit-chat to the model (which can emit malformed plans -> 500)
@@ -318,10 +270,14 @@ async function generatePlan(commandText, memoryContext = '', conversationContext
   const GREETING_FILLER = new Set(['there', 'everyone', 'all', 'you', 'ya', '']);
   const gTok = lowerCmd.replace(/[?!.,]/g, '').split(/\s+/).filter(Boolean);
   if (gTok.length <= 4 && gTok.every(t => GREETING_WORDS.has(t) || GREETING_FILLER.has(t))) {
-    return replyStep('Hello! How can I help you today?');
+    return replyPlan('Hello! How can I help you today?');
   }
 
-  // 2. DATE / TIME (system clock — always accurate)
+  // 2. Email and job commands with a fixed form. First, because what they say may contain "today".
+  const fixedPlan = buildGmailPlan(commandText) || buildJobPlan(commandText);
+  if (fixedPlan) return fixedPlan;
+
+  // 3. DATE / TIME (system clock — always accurate)
   const dateMatch = lowerCmd.replace(/[?!.,]/g, '').match(/\b(date|time|day|today|tomorrow|yesterday|clock|month|year)\b/);
   const isDateCommand = dateMatch && (
     /\b(what|when|which|tell|give|know|current|right now)\b/.test(lowerCmd) ||
@@ -333,16 +289,8 @@ async function generatePlan(commandText, memoryContext = '', conversationContext
     const timeStr = now.toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit' });
     const isTimeOnly = lowerCmd.includes('time') && !lowerCmd.includes('date') && !lowerCmd.includes('day');
     const reply = isTimeOnly ? `It's ${timeStr}.` : `Today is ${dateStr}, and it's ${timeStr}.`;
-    return replyStep(reply, 'Tell user the date/time');
+    return replyPlan(reply, 'Tell user the date/time');
   }
-
-  // 3. Gmail intercept (model sometimes confuses browser vs API for Gmail)
-  const gmailIntercept = buildGmailPlan(lowerCmd);
-  if (gmailIntercept) return gmailIntercept;
-
-  // 3b. Job-application intercept (deterministic 3-step plan)
-  const jobIntercept = buildJobPlan(lowerCmd);
-  if (jobIntercept) return jobIntercept;
 
   // 4. Everything else goes to the model — no more intercepts
   let memoryContextStr = memoryContext || '';
@@ -404,7 +352,7 @@ async function generatePlan(commandText, memoryContext = '', conversationContext
     console.warn('[LLM] planning fetch failed, using fallback:', e.message);
     // Fallback: treat as simple chat, don't try to plan tool calls
     return {
-      steps: [{ step_id: require('crypto').randomUUID(), description: 'Answer user question', action_type: 'answer_question', payload: { source: 'llm', query: commandText }, tier: 'read-only' }],
+      steps: [planStep('answer_question', 'Answer user question', { source: 'llm', query: commandText })],
     };
   }
 
@@ -454,15 +402,25 @@ async function generatePlan(commandText, memoryContext = '', conversationContext
       console.error(`[LLM] plan attempt ${attempt + 1} failed: ${e.message}`);
     }
   }
-  if (lastErr) {
+  if (lastErr || !plan.steps.length) {
     // Graceful fallback instead of a hard 500 — keeps the voice flow alive
-    console.error(`[LLM] generatePlan failed after retries: ${lastErr.message}`);
-    return replyStep("Sorry, I didn't catch that clearly. Could you rephrase?", 'Ask user to rephrase');
+    console.error(`[LLM] no usable plan: ${lastErr?.message || 'it has no steps'}`);
+    return replyPlan("Sorry, I didn't catch that clearly. Could you rephrase?", 'Ask user to rephrase');
   }
 
-  // Drop malformed entries (model sometimes returns strings/null instead of objects)
-  // — these previously crashed downstream code reading properties off undefined
-  plan.steps = plan.steps.filter(s => s && typeof s === 'object' && !Array.isArray(s));
+  // Take only the steps, and rebuild each from the fields we know. Ids, flags and whatever else the
+  // model adds are dropped, because they could switch something off further down. What needs
+  // approval is not decided here but in guardrails/classifier.js.
+  const isObject = value => value !== null && typeof value === 'object' && !Array.isArray(value);
+  plan = {
+    steps: plan.steps.filter(isObject).map(({ description, action_type, payload, tier }) => ({
+      step_id: randomUUID(),
+      description: String(description || 'Unnamed step'),
+      action_type: String(action_type),
+      payload: isObject(payload) ? payload : {},
+      tier: TIERS.includes(tier) ? tier : ACTION_TIERS[action_type],
+    })),
+  };
 
   // GUARD: if no image attachments are actually present, never emit vision steps.
   // This prevents fetch failed cascades and malformed JSON when the model hallucinates vision.
@@ -478,52 +436,11 @@ async function generatePlan(commandText, memoryContext = '', conversationContext
     }
   }
 
-  // Post-process: validate and fix steps — tier correction mirrors guardrails/classifier.js (defense in depth)
-  const validTiers = ['read-only', 'reversible', 'irreversible'];
-  const validActionTypes = [
-    'browser_open', 'browser_click', 'browser_type', 'browser_scroll', 'browser_read',
-    'gmail_read', 'gmail_draft', 'gmail_send',
-    'file_create', 'file_delete', 'app_open',
-    'read_screen', 'desktop_click', 'desktop_type',
-    'job_listing_parse', 'job_draft', 'job_application_submit',
-    'summarize', 'answer_question',
-  ];
-  const IRREVERSIBLE = new Set(['gmail_send','file_delete','form_submit','app_submit','payment','account_settings_change','job_application_submit','unknown']);
-  const REVERSIBLE = new Set(['browser_open','browser_click','browser_type','browser_scroll','gmail_draft','gmail_open','file_create','app_open','search_web']);
-  const READ_ONLY = new Set(['browser_read','gmail_read','summarize','answer_question']);
   for (const step of plan.steps) {
-    if (!step.description) step.description = 'Unnamed step';
-    if (!step.action_type) step.action_type = 'unknown';
-    if (!step.payload || typeof step.payload !== 'object') step.payload = {};
-    // Preserve original tier for correction logic
-    const modelTier = step.tier;
-    if (!validActionTypes.includes(step.action_type)) {
-      step.action_type = 'answer_question';
-      step.payload = { source: 'llm', query: step.description };
-      step.tier = 'read-only';
+    if (!ACTION_TIERS[step.action_type]) {
+      Object.assign(step, planStep('answer_question', step.description, { source: 'llm', query: step.description }));
       continue;
     }
-    // Correct tier based on action_type (never de-escalate except to fix invalid "basic"/missing)
-    let correctedTier = modelTier;
-    if (IRREVERSIBLE.has(step.action_type)) {
-      correctedTier = 'irreversible';
-    } else if (READ_ONLY.has(step.action_type) && correctedTier === 'irreversible') {
-      correctedTier = 'read-only';
-    } else if (REVERSIBLE.has(step.action_type) && correctedTier === 'irreversible') {
-      correctedTier = 'reversible';
-    } else if (modelTier === 'read-only' && REVERSIBLE.has(step.action_type)) {
-      correctedTier = 'reversible';
-    }
-    if (!validTiers.includes(correctedTier)) {
-      if (READ_ONLY.has(step.action_type)) correctedTier = 'read-only';
-      else if (REVERSIBLE.has(step.action_type)) correctedTier = 'reversible';
-      else if (IRREVERSIBLE.has(step.action_type)) correctedTier = 'irreversible';
-      else correctedTier = 'irreversible';
-    }
-    if (!IRREVERSIBLE.has(step.action_type) && !REVERSIBLE.has(step.action_type) && !READ_ONLY.has(step.action_type)) {
-      correctedTier = 'irreversible';
-    }
-    step.tier = correctedTier;
     // Repair selectors mangled by JSON quoting issues (e.g. "ytd-video-renderer[truncated=")
     for (const key of ['selector', 'target']) {
       const sel = step.payload[key];
@@ -538,28 +455,17 @@ async function generatePlan(commandText, memoryContext = '', conversationContext
     }
   }
 
-  // Post-process: Gmail URL detection (safety net)
+  // Post-process: Gmail in the browser becomes the Gmail API (safety net)
   for (const step of plan.steps) {
-    const desc = (step.description || '').toLowerCase();
-    const url = (step.payload?.url || '').toLowerCase();
-    const isGmailUrl = url.includes('mail.google.com');
-    const isGmailAction = step.action_type.startsWith('gmail_');
-
-    if (step.action_type === 'gmail_open') step.action_type = 'browser_open';
-
-    if (isGmailUrl || isGmailAction) {
-      if (step.action_type === 'browser_read' || step.action_type === 'gmail_read') {
-        step.action_type = 'gmail_read';
-        step.payload = { query: step.payload?.selector || '' };
-        step.tier = 'read-only';
-      } else if (step.action_type === 'browser_type' && (desc.includes('draft') || desc.includes('compose') || desc.includes('write'))) {
-        step.action_type = 'gmail_draft';
-        step.payload = { to: step.payload?.selector || '', subject: 'Draft', body: step.payload?.text || '' };
-        step.tier = 'reversible';
-      } else if (desc.includes('send') && (step.action_type === 'browser_click' || step.action_type === 'browser_open')) {
-        step.action_type = 'gmail_send';
-        step.tier = 'irreversible';
-      }
+    if (hostOf(step.payload.url) !== 'mail.google.com') continue;
+    const desc = step.description.toLowerCase();
+    if (step.action_type === 'browser_read') {
+      Object.assign(step, planStep('gmail_read', step.description, { count: 3 }));
+    } else if (step.action_type === 'browser_type' && /draft|compose|write/.test(desc)) {
+      const to = commandText.match(EMAIL_ADDRESS)?.[0] || '';
+      Object.assign(step, planStep('gmail_draft', step.description, { to, subject: 'Draft', body: step.payload.text || '' }));
+    } else if (desc.includes('send') && (step.action_type === 'browser_click' || step.action_type === 'browser_open')) {
+      Object.assign(step, planStep('gmail_send', step.description, {}));
     }
   }
 
