@@ -30,8 +30,11 @@ function resolveSafePath(filePath) {
 /** Like resolveSafePath, but refuses a drive, the home folder, Jarwizz itself, or any folder around them */
 function deletablePath(filePath) {
   const target = resolveSafePath(filePath);
-  if (target === path.parse(target).root || contains(target, os.homedir()) || contains(target, __dirname)) {
-    throw new Error(`Jarwizz never deletes ${target}`);
+  // Also as it was named: Jarwizz may be installed in the home folder of another user
+  for (const folder of [target, path.resolve(os.homedir(), String(filePath).trim())]) {
+    if (folder === path.parse(folder).root || contains(folder, os.homedir()) || contains(folder, __dirname)) {
+      throw new Error(`Jarwizz never deletes ${folder}`);
+    }
   }
   return target;
 }
