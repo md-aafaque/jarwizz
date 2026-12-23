@@ -3,6 +3,7 @@ import json
 import queue
 import socket
 import urllib.request
+from pathlib import Path
 from types import SimpleNamespace
 
 import numpy as np
@@ -127,7 +128,7 @@ def test_the_voice_chat_is_created_when_missing(backend):
 # ── Approving by voice ──
 
 def test_an_approval_request_is_read_out_and_then_listened_for(monkeypatch):
-    message = {"event": "pending_approval", "data": {"step_id": "42", "description": "send the email"}}
+    message = {"event": "pending_approval", "data": {"step_id": "42", "description": "Tidy up", "summary": "Delete C:\\notes.txt"}}
 
     class Socket:
         messages = iter([json.dumps(message)])
@@ -141,7 +142,7 @@ def test_an_approval_request_is_read_out_and_then_listened_for(monkeypatch):
     monkeypatch.setattr(main, "listen_for_approval", asked.put)
     with pytest.raises(KeyboardInterrupt):
         main.ws_listener()
-    assert "send the email" in spoken[0]
+    assert spoken[0].startswith("I need your approval to delete C:\\notes.txt.")
     assert asked.get(timeout=5) == "42"
 
 
@@ -162,10 +163,9 @@ def answer(monkeypatch):
     return run
 
 
-@pytest.mark.parametrize("sentence, expected", [
-    ("Yes.", ["approved"]), ("yeah, go ahead", ["approved"]), ("Okay", ["approved"]),
-    ("No.", ["rejected"]), ("no, don't do it", ["rejected"]), ("cancel", ["rejected"]),
-    ("the weather is nice", []), ("", []),
-])
+SPOKEN = json.loads((Path(__file__).parent / "spoken_answers.json").read_text(encoding="utf-8"))
+
+
+@pytest.mark.parametrize("sentence, expected", SPOKEN)
 def test_spoken_answers(answer, sentence, expected):
-    assert answer(sentence) == expected
+    assert answer(sentence) == {True: ["approved"], False: ["rejected"], None: []}[expected]

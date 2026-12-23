@@ -1,4 +1,5 @@
 import { useState, useEffect, useRef, useCallback } from 'react';
+import spokenAnswer from '../spokenAnswer';
 
 export default function ApprovalModal({ approval, onApprove, onReject }) {
   const [deciding, setDeciding] = useState(false);
@@ -66,16 +67,11 @@ export default function ApprovalModal({ approval, onApprove, onReject }) {
       // usually our own TTS prompt ("...say yes to proceed or no to cancel")
       // being picked up by the mic, which instantly rejected/approved steps.
       if (Date.now() - armedAtRef.current < 2000) return;
-      // Only treat SHORT utterances as commands; a sentence that merely
-      // contains "no" must not decide the approval.
-      if (combined.split(/\s+/).length > 6) return;
       if (Date.now() < decidingCooldownRef.current) return;
 
-      if (combined.match(/\b(yes|yeah|yep|confirm|approve|go ahead|do it|accept)\b/)) {
-        handleApprove();
-      } else if (combined.match(/\b(no|nope|nah|reject|cancel|stop|deny)\b/)) {
-        handleReject();
-      }
+      const answer = spokenAnswer(combined);
+      if (answer === true) handleApprove();
+      else if (answer === false) handleReject();
     };
 
     recognition.onend = () => {
@@ -163,9 +159,12 @@ export default function ApprovalModal({ approval, onApprove, onReject }) {
           </h2>
         </div>
 
-        {/* Description */}
-        <p className="text-text-primary text-sm mb-4">
-          {approval.description}
+        {/* What will happen (written by the backend, not by the model), and why it needs a yes */}
+        <p className="text-text-primary text-sm mb-1 break-words">
+          {approval.summary}
+        </p>
+        <p className="text-text-secondary text-xs mb-4">
+          {approval.reason ? `You are asked because ${approval.reason}.` : 'You are asked because this cannot be undone.'}
         </p>
 
         {/* Details */}
@@ -184,11 +183,6 @@ export default function ApprovalModal({ approval, onApprove, onReject }) {
               <pre className="text-text-primary whitespace-pre-wrap break-all">
                 {JSON.stringify(approval.payload, null, 2)}
               </pre>
-            </div>
-          )}
-          {approval.whitelist_override && (
-            <div className="mt-2 text-amber-approval text-[10px]">
-              * Domain not whitelisted — forced to irreversible tier
             </div>
           )}
         </div>
