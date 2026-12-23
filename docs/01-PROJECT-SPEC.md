@@ -62,7 +62,7 @@ keeps running free and local, forever.
   waits for your confirmation, spoken or typed.
 - Full activity log of everything it did, with screenshots, that you can
   scroll back through.
-- One command or button always stops it instantly: "Jarwizz, stop."
+- One command or button always stops it: "Jarwizz, stop."
 
 ### The look and feel
 - Dark theme, rich green accents — a control-room, "AI core" aesthetic.

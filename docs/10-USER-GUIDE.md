@@ -35,7 +35,7 @@ dashboard in a browser instead, run `npm run dev` in `frontend/` and open http:/
 ## 2. Talking to Jarwizz (voice)
 
 - **Hold Ctrl+Shift**, speak your command, **release**. It records only while you hold the keys, so it
-  can't cut you off mid-sentence.
+  can't cut you off mid-sentence. If Jarwizz is talking, it goes quiet.
 - Or say **"Hey Jarvis"**, wait for the orb to light up, and speak. The recording ends after 1.5 seconds
   of silence.
 
@@ -62,7 +62,8 @@ send it. Click it again when you have finished speaking. It needs the voice serv
 - "type hello world into the focused window" → types via desktop automation.
 - "send an email to bob@example.com saying meeting at 3" → **pauses for approval**, then you say
   **"yes"** (or "no") to send.
-- "jarwizz stop" → halts the current task.
+- "stop" → stops the running task and everything that waits for approval. While a command runs, Jarwizz
+  listens only for this. Any command with "stop" or "cancel" in it counts, so type "search for bus stops".
 
 ## 3. Approval gate (important)
 

@@ -114,7 +114,7 @@ passes. Read `02-ARCHITECTURE.md`, `04-UI-DESIGN-SYSTEM.md`, and
 **Goal**: wake word → STT → command pipeline connects live to the orchestrator; TTS speaks responses.
 
 1. Build `voice-service/main.py`: continuous wake-word listener (per `03-VOICE-INTERFACE.md` §4) → on trigger, record command window → transcribe via faster-whisper → POST the text to the backend's `/command` endpoint (same path as Phase 1's text input — no backend changes needed here).
-2. Implement the "stop" priority phrase as a second, always-armed listener calling `POST /stop` directly, independent of the main wake-word flow.
+2. Implement the "stop" priority phrase as a second, always-armed listener calling `POST /stop` directly, independent of the main wake-word flow. *(As built, it needs the wake word or the keys first, see `03-VOICE-INTERFACE.md` §7.)*
 3. `voice-service/tts/speak.py` — wraps Piper; the voice service subscribes to the backend's WebSocket stream and speaks a short summary whenever a step completes or an approval is needed.
 4. Implement all 6 listening states from `03-VOICE-INTERFACE.md` §3 as events the voice service emits over WebSocket, for the frontend orb (Phase 7) to consume.
 5. Handle low-confidence transcriptions per `03-VOICE-INTERFACE.md` §6 — force irreversible tier + explicit re-confirmation.
