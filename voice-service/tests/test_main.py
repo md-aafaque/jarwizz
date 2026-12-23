@@ -217,7 +217,7 @@ def test_an_approval_request_is_read_out_and_then_listened_for(monkeypatch):
     spoken, asked, states = [], queue.Queue(), []
     monkeypatch.setattr(main, "set_state", states.append)
     monkeypatch.setattr(main.websocket, "create_connection", lambda url: Socket())
-    monkeypatch.setattr(main, "speak", lambda text, speed=None: spoken.append(text))
+    monkeypatch.setattr(main, "speak", lambda text, speed=None: (spoken.append(text), states.append(main.STATE_RESPONSE)))
     monkeypatch.setattr(main, "listen_for_approval", asked.put)
     with pytest.raises(KeyboardInterrupt):
         main.ws_listener()
