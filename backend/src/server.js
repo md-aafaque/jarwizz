@@ -7,7 +7,7 @@ const { WebSocketServer } = require('ws');
 const { MOCK, TEMP_DIR, DATA_DIR } = require('./config'); // also loads .env, so it comes before the modules below
 
 const { generatePlan } = require('./model/llamacppClient');
-const { requestStop, runPlan, approveStep, rejectStep, cancelPendingApprovals, shutdown } = require('./orchestrator/taskRunner');
+const { requestStop, stopSignal, runPlan, approveStep, rejectStep, shutdown } = require('./orchestrator/taskRunner');
 const { readLogs } = require('./guardrails/logger');
 const { addToWhitelist, loadWhitelist } = require('./guardrails/whitelist');
 const { initGmail, getAuthUrl, completeAuth, isMockMode } = require('./integrations/gmail/client');
@@ -119,13 +119,13 @@ app.post('/command', async (req, res) => {
   try {
     console.log(`[COMMAND] "${text}"`);
     broadcast('user_message', { chat_id: null, content: text, attachments: [] });
+    const isStopped = stopSignal();
     const plan = await generatePlan(text);
     console.log(`[PLAN] ${plan.steps.length} step(s):`);
     plan.steps.forEach((s, i) => { console.log(`  ${i + 1}. [${s.tier}] ${s.description}`); });
 
-    broadcast('plan_created', { plan });
     plan._originalCommand = text;
-    const { task_id, results, _reply } = await runPlan(plan, broadcast);
+    const { task_id, results, _reply } = await runPlan(plan, broadcast, isStopped);
     let reply = buildReply(_reply, results);
     if (reply) broadcast('conversational_reply', { text: reply, command: text });
     res.json({ task_id, plan, results, reply });
@@ -137,7 +137,6 @@ app.post('/command', async (req, res) => {
 
 app.post('/stop', (req, res) => {
   requestStop();
-  cancelPendingApprovals();
   lastPendingApproval = null;
   processingChats.clear();
   console.log('[STOP] Kill switch triggered');
@@ -242,8 +241,11 @@ app.get('/memory/history', (req, res) => {
 app.post('/whitelist', (req, res) => {
   const { domain } = req.body;
   if (!domain) return res.status(400).json({ error: 'Missing domain' });
-  addToWhitelist(domain);
-  res.json({ status: 'added', domain });
+  try {
+    res.json({ status: 'added', domain: addToWhitelist(domain) });
+  } catch (err) {
+    res.status(400).json({ error: err.message });
+  }
 });
 
 // ── Chats ──
@@ -293,6 +295,7 @@ app.post('/chats/:id/command', async (req, res) => {
     return res.status(409).json({ error: 'Another command is already running in this chat. Please wait or press Stop.' });
   }
   processingChats.add(chatId);
+  const isStopped = stopSignal();
 
   const attachments = Array.isArray(req.body.attachments) ? req.body.attachments : [];
   addMessage(chatId, 'user', text, attachments.length ? { attachments } : null);
@@ -376,10 +379,8 @@ app.post('/chats/:id/command', async (req, res) => {
     plan._needsVerify = classification.needsVerify;
     plan._tier = classification.tier;
 
-    broadcast('plan_created', { plan, chat_id: chatId });
-
     plan._originalCommand = text;
-    const { task_id, results, _reply } = await runPlan(plan, broadcast);
+    const { task_id, results, _reply } = await runPlan(plan, broadcast, isStopped);
 
     let reply = buildReply(_reply, results);
     if (reply) {

@@ -58,8 +58,10 @@ test('deleting a file waits, and a rejection means it never runs', async () => {
 });
 
 test('opening an unlisted site waits, a listed one does not', async () => {
+  const from = jarwizz.events.length;
   const { approval, done } = await jarwizz.commandUntilApproval('open unlisted.example');
   assert.equal(approval.whitelist_override, true);
+  assert.equal((await jarwizz.waitFor('plan_created', from)).plan.steps[0].tier, 'irreversible', 'the plan already shows it');
   await reject(approval.step_id);
   await done;
   assert.deepEqual(jarwizz.performed, []);
@@ -76,6 +78,17 @@ test('a model that mislabels a dangerous step does not get it through', async ()
   await reject(approval.step_id);
   await done;
   assert.deepEqual(jarwizz.performed, []);
+});
+
+test('a button that only turns out to be dangerous on the page asks before it is clicked', async () => {
+  jarwizz.model.reply = () => plan({ action_type: 'browser_click', tier: 'reversible', description: 'Open the menu', payload: { url: 'https://github.com', selector: '#b3' } });
+  for (const [answer, ran] of [[reject, []], [approve, ['browser_click']]]) {
+    const { approval, done } = await jarwizz.commandUntilApproval('open the menu');
+    assert.match(approval.summary, /Delete this repository/);
+    await answer(approval.step_id);
+    await done;
+    assert.deepEqual(jarwizz.performed.map(a => a.action_type), ran);
+  }
 });
 
 test('rejecting one step does not stop the safe steps after it', async () => {
@@ -123,5 +136,6 @@ test('the log says how each step was cleared', async () => {
   }
   const irreversible = logs.filter(entry => entry.tier === 'irreversible');
   assert.ok(irreversible.length >= 6);
-  assert.ok(irreversible.every(entry => entry.approval_status !== 'auto' || entry.error === 'stopped'));
+  assert.ok(irreversible.every(entry => entry.approval_status !== 'auto'));
+  assert.ok(irreversible.some(entry => entry.input_payload.to === 'alice@example.com'), 'and what was approved');
 });

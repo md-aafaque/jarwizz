@@ -1,71 +1,92 @@
 const { randomUUID } = require('crypto');
-const { classifyPlan } = require('../guardrails/classifier');
+const { NeedsApproval, classifyStep, describeStep } = require('../guardrails/classifier');
 const { logAction } = require('../guardrails/logger');
-const { enforceDomainWhitelist } = require('../guardrails/whitelist');
+const { hostOf } = require('../guardrails/whitelist');
 const { chooseChannel } = require('../router/chooseChannel');
 const { executeBrowserAction } = require('../automation/browser/handlers');
-const { closeBrowser } = require('../automation/browser/playwrightRunner');
-const { readRecentEmails, draftEmail, sendEmail } = require('../integrations/gmail/client');
+const { closeBrowser, newPage } = require('../automation/browser/playwrightRunner');
+const { readRecentEmails, draftEmail, findDraft, sendEmail } = require('../integrations/gmail/client');
 const { storeTaskHistory } = require('../memory/store');
 const { MOCK, DATA_DIR } = require('../config');
 const { performMockAction } = require('../mock/actions');
 
-let stopFlag = false;
-const pendingApprovals = new Map();
+// ── Stop ──
 
+let stops = 0; // how often Stop was pressed
+const pendingApprovals = new Map(); // step id -> function that settles the decision
+
+/** Cancels every command that has already started. Later commands are not affected. */
 function requestStop() {
-  stopFlag = true;
-  // Resolve any awaited approvals so runPlan doesn't hang forever after /stop
-  for (const [stepId, pending] of pendingApprovals) {
-    pending.resolve('stopped');
-    pendingApprovals.delete(stepId);
+  stops++;
+  for (const settle of pendingApprovals.values()) settle('stopped');
+  pendingApprovals.clear();
+}
+
+/** Call this when a command arrives: the result tells whether Stop was pressed since then */
+function stopSignal() {
+  const before = stops;
+  return () => stops !== before;
+}
+
+// ── Approval ──
+
+function decide(stepId, decision) {
+  const settle = pendingApprovals.get(stepId);
+  if (!settle) return false;
+  pendingApprovals.delete(stepId);
+  settle(decision);
+  return true;
+}
+const approveStep = stepId => decide(stepId, 'approved');
+const rejectStep = stepId => decide(stepId, 'rejected');
+
+const isEmailAddress = text => /^[^\s@,]+@[^\s@,]+\.[^\s@,]+$/.test(text);
+
+/**
+ * Completes a step with what earlier steps produced. This happens before the approval, so the
+ * approval shows everything the step is going to use.
+ */
+function complete(step, { draft, job, attachments }) {
+  const p = step.payload;
+  switch (step.action_type) {
+    case 'gmail_send': {
+      // If this plan wrote a draft, only that one may go out, never an older one
+      const email = draft === undefined ? findDraft(p.draft_id) : draft;
+      if (!email) throw new Error('There is no draft to send. Ask me to write the email first.');
+      if (!email.to.split(',').every(to => isEmailAddress(to.trim()))) throw new Error('That draft has no valid email address.');
+      const { id: draft_id, to, subject, body, mode } = email;
+      return { ...step, payload: { to, subject, body, draft_id, mode } };
+    }
+    case 'job_draft':
+      return { ...step, payload: { ...p, listing: job.listing || p.listing } };
+    case 'job_application_submit': {
+      // What the page said beats what the model guessed before it was read
+      const { listing = {}, cover_letter } = job;
+      const read = { company: listing.company, role: listing.title, url: listing.url, cover_letter };
+      return { ...step, payload: { ...p, ...Object.fromEntries(Object.entries(read).filter(([, value]) => value)) } };
+    }
+    case 'answer_question':
+      return attachments ? { ...step, payload: { ...p, _attachments: attachments } } : step;
+    default:
+      return step;
   }
-}
-function resetStop() { stopFlag = false; }
-function isStopped() { return stopFlag; }
-
-function cancelPendingApprovals() {
-  for (const [stepId, pending] of pendingApprovals) {
-    pending.resolve('stopped');
-    pendingApprovals.delete(stepId);
-  }
-}
-
-function requestApproval(step) {
-  return new Promise((resolve) => { pendingApprovals.set(step.step_id, { resolve }); });
-}
-
-function approveStep(stepId) {
-  const pending = pendingApprovals.get(stepId);
-  if (pending) { pending.resolve('approved'); pendingApprovals.delete(stepId); return true; }
-  return false;
-}
-
-function rejectStep(stepId) {
-  const pending = pendingApprovals.get(stepId);
-  if (pending) { pending.resolve('rejected'); pendingApprovals.delete(stepId); return true; }
-  return false;
 }
 
 /**
  * Execute a single step via the appropriate channel.
  */
-async function executeStep(step, sharedPages, conversationContext) {
+async function executeStep(step, { pages, conversation: conversationContext }, approved) {
   const channel = chooseChannel(step);
 
   // Mock mode never opens a browser, touches the desktop or loads a page
   if (MOCK && (channel === 'browser' || channel === 'desktop' || step.action_type === 'job_listing_parse')) {
-    return { channel, output: performMockAction(step), screenshotBefore: null, screenshotAfter: null };
+    return { channel, output: performMockAction(step, approved), screenshotBefore: null, screenshotAfter: null };
   }
 
   if (channel === 'browser') {
-    const domain = (step.payload?.url || step.payload?.target || 'default').replace(/^(https?:\/\/)?(www\.)?/, '').split('/')[0];
-    if (!sharedPages[domain]) {
-      const { newPage } = require('../automation/browser/playwrightRunner');
-      sharedPages[domain] = await newPage();
-    }
-    const result = await executeBrowserAction(step.action_type, step.payload || {}, sharedPages[domain]);
-    return { channel, ...result };
+    const site = hostOf(step.payload.url) || 'default';
+    pages[site] ||= await newPage();
+    return { channel, ...await executeBrowserAction(step.action_type, step.payload, pages[site], approved) };
   }
 
   if (channel === 'api') {
@@ -216,7 +237,7 @@ async function executeStep(step, sharedPages, conversationContext) {
     const desktop = require('../automation/desktop/desktopRunner');
     switch (step.action_type) {
       case 'app_open':
-        return { channel, output: await desktop.openApp(p.target || p.app), screenshotBefore: null, screenshotAfter: null };
+        return { channel, output: await desktop.openApp(p.target), screenshotBefore: null, screenshotAfter: null };
       case 'read_screen': {
         try {
           const result = await desktop.readScreen(p.query || p.prompt);
@@ -230,11 +251,11 @@ async function executeStep(step, sharedPages, conversationContext) {
         }
       }
       case 'desktop_click':
-        return { channel, output: await desktop.desktopClick(p.x ?? 640, p.y ?? 360), screenshotBefore: null, screenshotAfter: null };
+        return { channel, output: await desktop.desktopClick(p.x, p.y), screenshotBefore: null, screenshotAfter: null };
       case 'desktop_type':
         return { channel, output: await desktop.desktopType(p.text), screenshotBefore: null, screenshotAfter: null };
       case 'file_create':
-        return { channel, output: await desktop.createFile(p.path, p.content || ''), screenshotBefore: null, screenshotAfter: null };
+        return { channel, output: await desktop.createFile(p.path, p.content || '', approved), screenshotBefore: null, screenshotAfter: null };
       case 'file_delete':
         return { channel, output: await desktop.deleteFile(p.path), screenshotBefore: null, screenshotAfter: null };
       default:
@@ -271,192 +292,84 @@ async function executeStep(step, sharedPages, conversationContext) {
   return { channel, output: { simulated: true }, screenshotBefore: null, screenshotAfter: null };
 }
 
-async function runPlan(plan, broadcast) {
-  resetStop();
-  const chatId = plan._chatId || null;
-
-  // Handle conversational replies (greetings, thanks, Q&A) — skip classification
-  if (plan._conversational) {
-    const taskId = randomUUID();
-    const reply = plan._reply || null;
-
-    // If reply is provided (exact greeting/thanks), emit it directly
-    if (reply) {
-      const result = {
-        step_id: plan.steps[0].step_id, step_index: 0,
-        ...plan.steps[0], status: 'completed', approval_status: 'auto',
-        output: { text: reply }, timestamp: new Date().toISOString(),
-        chat_id: chatId, task_id: taskId,
-      };
-      if (broadcast) broadcast('step_completed', result);
-      logAction({ task_id: taskId, ...result, result: 'success' });
-      return { task_id: taskId, results: [result], _reply: reply };
-    }
-
-    // For Q&A (what is X, etc.), let the model answer via answer_question handler
-    // Fall through to normal execution but skip classification (all read-only)
-    const steps = plan.steps.map(s => ({ ...s, step_id: s.step_id || randomUUID(), tier: 'read-only' }));
-    plan.steps = steps;
-    plan._skipClassification = true;
-  }
-
-  const classified = plan._skipClassification ? plan : classifyPlan(plan);
-  // Enforce domain whitelist on browser steps
-  classified.steps = classified.steps.map(s => {
-    const channel = chooseChannel(s);
-    if (channel === 'browser') return enforceDomainWhitelist(s);
-    return s;
-  });
-  // Write enforced tiers back onto the caller's plan so API responses reflect
-  // actual enforcement (e.g. non-whitelisted domains show irreversible)
-  plan.steps = classified.steps;
-  if (classified._skipClassification) plan._skipClassification = true;
-
-  const taskId = randomUUID();
+/**
+ * Runs a plan step by step. Every step is classified here, whatever the plan says about itself.
+ * An irreversible step waits for a yes, and then runs with exactly the details that were shown.
+ */
+async function runPlan(plan, broadcast = () => {}, isStopped = stopSignal()) {
+  const command = plan._originalCommand || '';
+  const ids = { task_id: randomUUID(), ...(plan._chatId && { chat_id: plan._chatId }) };
+  const emit = (event, data) => broadcast(event, { ...data, ...ids });
+  const context = { pages: {}, job: {}, conversation: plan._conversationContext || '', attachments: plan._attachments };
   const results = [];
-  const sharedPages = {};
-  const jobContext = {}; // threads parsed listing / drafted letter across job steps
-  // Helper to always include chat_id/task_id for per-chat routing
-  const emit = (event, data) => {
-    if (chatId && !data.chat_id) data.chat_id = chatId;
-    if (!data.task_id) data.task_id = taskId;
-    if (broadcast) broadcast(event, data);
+
+  plan.steps = plan.steps.map(step => classifyStep(step, command));
+  emit('plan_created', { plan: { steps: plan.steps, _originalCommand: command } });
+
+  /** Adds how a step ended to the results, the log and the event stream */
+  const finish = (event, step, outcome, error = outcome.error || outcome.reason) => {
+    const result = { ...step, step_index: plan.steps.findIndex(s => s.step_id === step.step_id), ...outcome, timestamp: new Date().toISOString(), ...ids };
+    results.push(result);
+    logAction({ ...result, result: outcome.status === 'completed' ? 'success' : 'failure', error });
+    emit(event, result);
+    console.log(`  [${outcome.status.toUpperCase()}] ${step.description}${outcome.error ? `: ${outcome.error}` : ''}`);
   };
 
-  for (let i = 0; i < classified.steps.length; i++) {
-    if (isStopped()) {
-      const skipResult = {
-        step_id: classified.steps[i].step_id, step_index: i,
-        ...classified.steps[i], status: 'skipped', reason: 'stopped',
-        timestamp: new Date().toISOString(),
-      };
-      results.push(skipResult);
-      logAction({ task_id: taskId, ...skipResult, approval_status: 'auto', result: 'failure', error: 'stopped' });
-      emit('step_skipped', skipResult);
-      console.log(`  [STOPPED] Skipping step ${i + 1}`);
-      continue;
-    }
+  // Greetings and the clock are answered by fixed code: nothing to run
+  if (plan._reply) {
+    finish('step_completed', plan.steps[0], { status: 'completed', approval_status: 'auto', output: { text: plan._reply } });
+    return { task_id: ids.task_id, results, _reply: plan._reply };
+  }
 
-    const step = classified.steps[i];
-    const channel = chooseChannel(step);
-    console.log(`  [${step.tier.toUpperCase()}] Step ${i + 1}/${classified.steps.length}: ${step.description} (via ${channel})`);
-
-    // Approval gate for irreversible steps
-    if (step.tier === 'irreversible') {
-      // For job submission, fill the modal with real fields threaded from prior steps
-      // (plan placeholders are empty strings — fill them from jobContext, don't overwrite)
-      const approvalStepPayload = (() => {
-        if (step.action_type !== 'job_application_submit') return step.payload;
-        const merged = { ...step.payload };
-        for (const k of ['company', 'role', 'url', 'recipient_email', 'cover_letter']) {
-          if (!merged[k]) merged[k] = jobContext[k];
-        }
-        return merged;
-      })();
-      const approvalPayload = {
-        task_id: taskId, step_id: step.step_id, step_index: i,
-        description: step.description, action_type: step.action_type,
-        tier: step.tier, payload: approvalStepPayload,
-        whitelist_override: step.whitelist_override || false,
-      };
-      emit('pending_approval', approvalPayload);
-      console.log(`  [APPROVAL NEEDED] Step ${i + 1}: ${step.description}`);
-
-      const decision = await requestApproval(step);
-
-      if (decision === 'stopped') {
-        const skipResult = {
-          step_id: step.step_id, step_index: i, ...step,
-          status: 'skipped', approval_status: 'stopped', reason: 'stopped',
-          timestamp: new Date().toISOString(),
-        };
-        results.push(skipResult);
-        logAction({ task_id: taskId, ...skipResult, result: 'failure', error: 'stopped' });
-        emit('step_skipped', skipResult);
-        console.log(`  [STOPPED] Step ${i + 1}`);
-        continue;
-      }
-
-      if (decision !== 'approved') {
-        const skipResult = {
-          step_id: step.step_id, step_index: i, ...step,
-          status: 'rejected', approval_status: 'rejected',
-          timestamp: new Date().toISOString(),
-        };
-        results.push(skipResult);
-        logAction({ task_id: taskId, ...skipResult, result: 'failure', error: 'user_rejected' });
-        emit('step_rejected', skipResult);
-        console.log(`  [REJECTED] Step ${i + 1}`);
-        continue;
-      }
-    }
-
-    // Execute the step (thread job context + image attachments for vision)
-    let execStep = step;
-    if (classified._attachments && step.action_type === 'answer_question') {
-      execStep = { ...execStep, payload: { ...execStep.payload, _attachments: classified._attachments } };
-    }
-    if (step.action_type === 'job_draft' && (!step.payload.listing || !Object.keys(step.payload.listing || {}).length) && jobContext.listing) {
-      execStep = { ...step, payload: { ...step.payload, listing: jobContext.listing } };
-    } else if (step.action_type === 'job_application_submit') {
-      const merged = { ...step.payload };
-      for (const k of ['company', 'role', 'url', 'recipient_email', 'cover_letter']) {
-        if (!merged[k]) merged[k] = jobContext[k];
-      }
-      execStep = { ...step, payload: merged };
-    }
+  async function runStep(planned) {
+    let step = planned;
+    let approval = step.tier === 'irreversible' ? 'none' : 'auto';
     try {
-      const execResult = await executeStep(execStep, sharedPages, classified._conversationContext || '');
-      const stepResult = {
-        step_id: step.step_id, step_index: i, ...execStep,
-        status: 'completed',
-        approval_status: step.tier === 'irreversible' ? 'approved' : 'auto',
-        channel: execResult.channel,
-        screenshot_before: execResult.screenshotBefore,
-        screenshot_after: execResult.screenshotAfter,
-        output: execResult.output,
-        timestamp: new Date().toISOString(),
-      };
-      results.push(stepResult);
-      logAction({ task_id: taskId, ...stepResult, result: 'success' });
-      emit('step_completed', stepResult);
-      // Capture job context for downstream steps
-      if (step.action_type === 'job_listing_parse' && execResult.output?.listing) {
-        jobContext.listing = execResult.output.listing;
-      } else if (step.action_type === 'job_draft' && execResult.output?.cover_letter) {
-        jobContext.cover_letter = execResult.output.cover_letter;
-        if (jobContext.listing) {
-          jobContext.company = jobContext.listing.company;
-          jobContext.role = jobContext.listing.title;
-          jobContext.url = jobContext.listing.url;
-        }
+      if (isStopped()) return finish('step_skipped', step, { status: 'skipped', approval_status: approval, reason: 'stopped' });
+      if (step.refused) throw new Error(step.refused);
+      if (step.action_type === 'gmail_draft') context.draft = null; // until it is written
+      step = complete(step, context);
+      console.log(`  [${step.tier.toUpperCase()}] ${step.description} (via ${chooseChannel(step)})`);
+
+      if (approval === 'none') {
+        const { step_id, description, action_type, tier, payload, reason, whitelist_override = false } = step;
+        emit('pending_approval', { step_id, description, action_type, tier, payload, reason, whitelist_override, summary: step.summary || describeStep(step) });
+        approval = await new Promise(resolve => pendingApprovals.set(step_id, resolve));
+        if (approval === 'stopped') return finish('step_skipped', step, { status: 'skipped', approval_status: approval, reason: 'stopped' });
+        if (approval !== 'approved') return finish('step_rejected', step, { status: 'rejected', approval_status: approval }, 'user_rejected');
       }
+
+      const { channel, screenshotBefore, screenshotAfter, output } = await executeStep(step, context, approval === 'approved');
+      if (step.action_type === 'gmail_draft') context.draft = output.draft;
+      if (step.action_type === 'job_listing_parse') context.job.listing = output.listing;
+      if (step.action_type === 'job_draft') context.job.cover_letter = output.cover_letter;
+      finish('step_completed', step, {
+        status: 'completed', approval_status: approval, channel, output,
+        screenshot_before: screenshotBefore, screenshot_after: screenshotAfter,
+      });
     } catch (err) {
-      const errResult = {
-        step_id: step.step_id, step_index: i, ...step,
-        status: 'error', approval_status: 'auto',
-        error: err.message, timestamp: new Date().toISOString(),
-      };
-      results.push(errResult);
-      logAction({ task_id: taskId, ...errResult, result: 'failure' });
-      emit('step_error', errResult);
-      console.log(`  [ERROR] Step ${i + 1}: ${err.message}`);
+      // The action looked closer and found that it should ask after all
+      if (err instanceof NeedsApproval && approval === 'auto') {
+        return runStep({ ...step, tier: 'irreversible', summary: err.message, reason: err.reason });
+      }
+      finish('step_error', step, { status: 'error', approval_status: approval, error: err.message });
     }
   }
+  for (const step of plan.steps) await runStep(step);
 
   // Don't close browser — keep alive for follow-up tasks
 
   // Store task in memory for future recall (non-blocking)
-  storeTaskHistory(plan._originalCommand || 'unknown command', results).catch(err => {
+  storeTaskHistory(command || 'unknown command', results).catch(err => {
     console.warn('[MEMORY] Failed to store task:', err.message);
   });
 
   // Tell clients the plan is done so they can clear live-task state
-  emit('plan_finished', { task_id: taskId, total: results.length });
+  emit('plan_finished', { total: results.length });
 
-  return { task_id: taskId, results };
+  return { task_id: ids.task_id, results };
 }
 
 async function shutdown() { await closeBrowser(); }
 
-module.exports = { requestStop, resetStop, isStopped, runPlan, approveStep, rejectStep, cancelPendingApprovals, shutdown };
+module.exports = { requestStop, stopSignal, runPlan, approveStep, rejectStep, shutdown };

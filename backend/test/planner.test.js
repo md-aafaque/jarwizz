@@ -46,10 +46,22 @@ test('Gmail commands use the Gmail API without the model', async () => {
   assert.equal(model.requests.length, 0);
 });
 
+test('an email keeps its spelling, and its words do not change what the command means', async () => {
+  const { steps } = await generatePlan("Please send an email to Sam.Lee@Example.com about Friday's demo saying Can't wait! Tell me what day, and check the list today");
+  assert.deepEqual(steps.map(s => s.action_type), ['gmail_draft', 'gmail_send']);
+  assert.deepEqual(steps[0].payload, { to: 'Sam.Lee@Example.com', subject: "Friday's demo", body: "Can't wait! Tell me what day, and check the list today" });
+  for (const incomplete of ['send an email to john saying hello', 'send an email to sam@example.com', 'send an email']) {
+    assert.match((await generatePlan(incomplete))._reply, /example/, incomplete);
+  }
+  assert.equal(model.requests.length, 0);
+  for (const free of ["send an email to sam@example.com telling them I'm late", 'draft a reply to the last email']) await planned('{}', free);
+  assert.equal(model.requests.length, 4, 'the model writes these; each is asked twice, because {} is not a plan');
+});
+
 test('a job link becomes parse, draft, submit', async () => {
-  const { steps } = await generatePlan('apply to this job https://jobs.example.com/swe');
+  const { steps } = await generatePlan('Apply to this job https://jobs.example.com/SWE');
   assert.deepEqual(steps.map(s => s.action_type), ['job_listing_parse', 'job_draft', 'job_application_submit']);
-  assert.equal(steps[0].payload.url, 'https://jobs.example.com/swe');
+  assert.equal(steps[0].payload.url, 'https://jobs.example.com/SWE');
   assert.equal(model.requests.length, 0);
 });
 
@@ -68,7 +80,7 @@ test('common JSON mistakes are repaired', async () => {
 });
 
 test('output that is not a plan ends in a question, not an action', async () => {
-  for (const reply of ['I cannot help with that.', '{"plan":[]}', '[]']) {
+  for (const reply of ['I cannot help with that.', '{"plan":[]}', '[]', '{"steps":[]}']) {
     model.reply = () => reply;
     const result = await generatePlan('do the thing');
     assert.match(result._reply, /rephrase/, reply);
