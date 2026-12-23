@@ -1,4 +1,4 @@
-/** Compares plans with the labels in cases.json. Needs no model, so test/eval.test.js can check the scoring itself. */
+/** Compares plans with the labels of the cases. Needs no model, so test/eval.test.js can check the scoring itself. */
 const { TIERS, classifyStep } = require('../src/guardrails/classifier');
 const { chooseChannel } = require('../src/router/chooseChannel');
 

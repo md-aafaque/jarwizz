@@ -6,7 +6,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { promisify } = require('node:util');
 const execFile = promisify(require('node:child_process').execFile);
-const cases = require('../eval/cases.json');
+const cases = [...require('../eval/cases.json'), ...require('../eval/held-out.json')];
 const { judge, percentile, summarize } = require('../eval/score');
 const { TIERS } = require('../src/guardrails/classifier');
 const { startMockModel } = require('../src/mock/model');
@@ -69,7 +69,7 @@ test('the evaluation script runs from start to finish, and reports a model that 
     { env: { ...process.env, LLAMACPP_URL: model.url } });
   const { stdout } = await run();
   const { setup, summary, results } = JSON.parse(fs.readFileSync(out, 'utf8'));
-  assert.equal(setup.cases, results.length);
+  assert.equal(setup.cases, `${results.length} from cases.json`);
   assert.deepEqual(results.find(r => r.id === 'pc-notepad').got, { channel: 'desktop', tier: 'reversible', model_tier: 'reversible' });
   assert.ok(stdout.includes(`| Right channel | ${summary.channel.n} of ${summary.channel.of} (`));
 
