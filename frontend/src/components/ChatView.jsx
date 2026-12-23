@@ -1,4 +1,42 @@
 import { useRef, useEffect } from 'react';
+import { STATE_LABELS } from '../planSteps';
+
+const TIER_STYLES = {
+  'read-only': 'text-blue-info border-blue-info/40',
+  reversible: 'text-green-primary border-green-primary/40',
+  irreversible: 'text-amber-approval border-amber-approval/60',
+};
+const STATE_STYLES = {
+  completed: 'text-green-400',
+  error: 'text-red-400',
+  rejected: 'text-red-400',
+  waiting: 'text-amber-400 animate-pulse',
+  running: 'text-amber-400 animate-pulse',
+};
+
+function StepList({ steps }) {
+  return (
+    <ol className="flex flex-col gap-1.5">
+      {steps.map((step, i) => (
+        <li key={step.step_id || i} className="flex items-baseline gap-2 text-[11px] font-mono">
+          <span className="shrink-0 text-zinc-500">{i + 1}.</span>
+          {/* Where there is little room, tier and state move below the text */}
+          <div className="flex-1 min-w-0 flex flex-wrap items-baseline gap-x-2 gap-y-1">
+            <div className="grow basis-40 min-w-0 break-words">
+              {/* The summary comes from the backend and says what the step really does */}
+              <div className="text-zinc-300">{step.summary || step.description || step.action_type}</div>
+              {step.error && <div className="text-[10px] text-red-400/80">{step.error}</div>}
+            </div>
+            <div className="min-w-0 flex items-baseline gap-2">
+              <span className={`px-1.5 rounded border text-[10px] whitespace-nowrap ${TIER_STYLES[step.tier] || 'text-zinc-500 border-zinc-600'}`}>{step.tier}</span>
+              <span className={`w-24 text-right whitespace-nowrap ${STATE_STYLES[step.status] || 'text-zinc-500'}`}>{STATE_LABELS[step.status] || step.status}</span>
+            </div>
+          </div>
+        </li>
+      ))}
+    </ol>
+  );
+}
 
 export default function ChatView({ chat, tasks = [], onToggleTask }) {
   const bottomRef = useRef(null);
@@ -158,23 +196,7 @@ function MessageBubble({ message, task, onToggleTask }) {
                   <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" className={`transition-transform ${open ? 'rotate-180' : ''}`}><path d="M 6 9 L 12 15 L 18 9" /></svg>
                 </button>
                 {open && (
-                  <div className="mt-2 flex flex-col gap-1.5">
-                    {hasSteps ? steps.map((step, i) => (
-                      <div key={`${step.step_id || i}`} className="flex gap-2 text-[11px] font-mono">
-                        <span className={`mt-1 w-1 h-1 rounded-full shrink-0 ${step.status === 'completed' ? 'bg-green-500' : step.status === 'error' ? 'bg-red-500' : 'bg-amber-400 animate-pulse'}`} />
-                        <div className="flex-1 min-w-0">
-                          <div className="text-zinc-300 truncate">{step.description || step.action_type}</div>
-                          <div className="text-zinc-500 text-[10px]">{step.action_type}{step.duration_ms ? ` · ${step.duration_ms}ms` : ''}</div>
-                        </div>
-                        <span className={`shrink-0 ${step.status === 'completed' ? 'text-green-400' : step.status === 'error' ? 'text-red-400' : 'text-amber-400'}`}>{step.status === 'completed' ? 'done' : step.status === 'error' ? 'failed' : '...'}</span>
-                      </div>
-                    )) : (
-                      <div className="flex items-center gap-2 text-[11px] font-mono text-zinc-500">
-                        <div className="w-3 h-3 rounded-full border-2 border-zinc-600 border-t-green-500 animate-spin" />
-                        Planning…
-                      </div>
-                    )}
-                  </div>
+                  <div className="mt-2"><StepList steps={steps} /></div>
                 )}
               </div>
             )}
@@ -191,19 +213,13 @@ function InlineThinking({ task, onToggle }) {
   const steps = task.steps || [];
   return (
     <div className="flex justify-start ml-10">
-      <div className="rounded-xl bg-white/[0.03] border border-white/[0.06] px-3 py-2 flex flex-col gap-1 max-w-[80%]">
+      <div className="w-full max-w-[80%] rounded-xl bg-white/[0.03] border border-white/[0.06] px-3 py-2 flex flex-col gap-1">
         <button onClick={onToggle} className="flex items-center gap-2 text-[11px] font-mono text-zinc-400 hover:text-zinc-200 text-left">
           <div className="w-3 h-3 rounded-full border-2 border-zinc-600 border-t-green-500 animate-spin" />
           <span className="truncate">Working on: {task.command}</span>
           <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" className={`shrink-0 transition-transform ${open ? 'rotate-180' : ''}`}><path d="M 6 9 L 12 15 L 18 9" /></svg>
         </button>
-        {open && steps.length > 0 && (
-          <div className="mt-1 pl-5 flex flex-col gap-1">
-            {steps.map((s,i)=>(
-              <div key={i} className="text-[11px] font-mono text-zinc-500 flex gap-1.5"><span>·</span><span className="truncate">{s.description || s.action_type}</span></div>
-            ))}
-          </div>
-        )}
+        {open && steps.length > 0 && <div className="mt-1 pl-5"><StepList steps={steps} /></div>}
       </div>
     </div>
   );
