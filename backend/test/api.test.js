@@ -84,6 +84,15 @@ test('a chat keeps its messages and takes its title from the first one', async (
   assert.equal((await api('GET', `/chats/${chat.id}`)).status, 404);
 });
 
+test('a chat command asks the model only once', async () => {
+  const { body: chat } = await api('POST', '/chats', {});
+  const before = jarwizz.model.requests.length;
+  const { body } = await api('POST', `/chats/${chat.id}/command`, { text: 'search for a list of prompts' });
+  assert.equal(body.results[0].action_type, 'browser_open');
+  await api('POST', `/chats/${chat.id}/command`, { text: 'what did I just ask' }); // answered from the chat itself
+  assert.equal(jarwizz.model.requests.length - before, 1);
+});
+
 test('a chat takes one command at a time', async () => {
   const { body: chat } = await api('POST', '/chats', {});
   const from = jarwizz.events.length;
