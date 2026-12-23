@@ -82,6 +82,8 @@ or "cancel" rejects. Everything else, such as "what does this do", is not an ans
 
 ## 3. Action log schema
 
+![The log panel lists every action, whether it worked, and whether you approved it](images/log.png)
+
 ```json
 {
   "task_id": "uuid",
