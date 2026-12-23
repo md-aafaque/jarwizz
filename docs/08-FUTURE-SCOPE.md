@@ -25,7 +25,6 @@ revisit, not a roadmap.
 - **Multi-user / role-based permissions** — only relevant if this ever grows beyond a personal tool.
 - **Sandboxing/isolation** — running desktop-control and browser-automation actions inside a more isolated environment for extra safety margin, especially if you ever loosen the approval gate for convenience.
 - **Cost optimization for cloud fallback** — once cloud usage is real, track which step types actually benefit from it versus which were fine on local models all along, and tighten the routing rules accordingly.
-- **Formal evals** — a small internal test suite of representative commands run periodically to catch regressions as you keep extending the system, rather than relying only on manual spot-checks.
 
 ## Explicitly out of scope indefinitely (revisit only if your risk tolerance changes)
 

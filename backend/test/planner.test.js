@@ -54,16 +54,59 @@ test('an email keeps its spelling, and its words do not change what the command 
     assert.match((await generatePlan(incomplete))._reply, /example/, incomplete);
   }
   assert.equal(model.requests.length, 0);
-  for (const free of ["send an email to sam@example.com telling them I'm late", 'draft a reply to the last email']) await planned('{}', free);
-  assert.equal(model.requests.length, 4, 'the model writes these; each is asked twice, because {} is not a plan');
+  for (const free of ["send an email to sam@example.com telling them I'm late", 'write an email to sam@example.com about the broken heater', 'draft a reply to the last email']) await planned('{}', free);
+  assert.equal(model.requests.length, 6, 'the model writes these; each is asked twice, because {} is not a plan');
 });
 
-test('a job link becomes parse, draft, submit', async () => {
-  const { steps } = await generatePlan('Apply to this job https://jobs.example.com/SWE');
-  assert.deepEqual(steps.map(s => s.action_type), ['job_listing_parse', 'job_draft', 'job_application_submit']);
-  assert.equal(steps[0].payload.url, 'https://jobs.example.com/SWE');
+// ── The fixed rules take only what they fully understand. Most of these were found by `npm run eval`. ──
+
+const askedModel = async (command) => {
+  model.requests.length = 0;
+  await generatePlan(command);
+  return model.requests.length > 0;
+};
+
+test('a job link is read, and only answered or submitted if you ask for that', async () => {
+  const actions = async command => (await generatePlan(command)).steps.map(s => s.action_type.replace('job_', ''));
+  const link = 'https://jobs.example.com/SWE';
+  assert.deepEqual(await actions(`Apply to this job ${link}`), ['listing_parse', 'draft', 'application_submit']);
+  assert.deepEqual(await actions(`write a cover letter for the job at ${link}`), ['listing_parse', 'draft']);
+  assert.deepEqual(await actions(`draft an application for the job at ${link} but don't submit it`), ['listing_parse', 'draft']);
+  assert.deepEqual(await actions(`read this job posting ${link} and tell me the requirements`), ['listing_parse']);
+  assert.equal((await generatePlan(`Apply to this job ${link}`)).steps[0].payload.url, link);
   assert.equal(model.requests.length, 0);
+  assert.equal(await askedModel('open https://example.com/jobs/apply'), true);
 });
+
+test('a command that asks for more than reading mail goes to the model', async () => {
+  for (const command of ['read my last email and then delete the file invoice.pdf', 'show me how to block an email address', 'list the best mail apps', 'check my email for a message from Sam']) {
+    assert.equal(await askedModel(command), true, command);
+  }
+  for (const [command, count] of [['read my last email', 1], ['Check my inbox, please', 3], ['show me my 7 latest emails', 7]]) {
+    assert.equal((await generatePlan(command)).steps[0].payload.count, count, command);
+  }
+});
+
+test('only questions about the clock are answered with the clock', async () => {
+  for (const command of ['what is the weather today', 'what happened in the news yesterday', 'what time does the museum open', "what's the time in Tokyo", 'what year did the war end']) {
+    assert.equal(await askedModel(command), true, command);
+  }
+  const weekday = days => new Date(Date.now() + days * 864e5).toLocaleDateString('en-US', { weekday: 'long' });
+  assert.match((await generatePlan('What day is it tomorrow?'))._reply, new RegExp(`^Tomorrow is ${weekday(1)}`));
+  assert.match((await generatePlan('what was the date yesterday'))._reply, new RegExp(`^Yesterday was ${weekday(-1)}`));
+  assert.match((await generatePlan('time please'))._reply, /^It's \d/);
+});
+
+test('reading the screen needs no attached picture, but does not replace one either', async () => {
+  const look = plan({ action_type: 'read_screen', description: 'Describe what the user can see', payload: { query: 'What is on screen?' } });
+  assert.equal((await planned(look, "what's on my screen"))[0].action_type, 'read_screen');
+  assert.equal((await planned(look, 'which picture is on my screen'))[0].action_type, 'read_screen');
+  assert.equal((await planned(look, 'describe this photo'))[0].action_type, 'answer_question');
+  const open = plan({ action_type: 'app_open', description: 'Open Visual Studio Code', payload: { target: 'code' } });
+  assert.equal((await planned(open, 'open visual studio code'))[0].action_type, 'app_open');
+});
+
+// ── Model output ──
 
 test('a normal plan is used as it is', async () => {
   const steps = await planned(plan({ action_type: 'browser_open', tier: 'reversible', description: 'Open GitHub', payload: { url: 'https://github.com' } }));
