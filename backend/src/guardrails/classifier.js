@@ -102,7 +102,8 @@ function settle({ action_type, payload }) {
   const settled = { ...payload };
   if (action_type === 'browser_open' || /^https?:\/\//i.test(settled.target)) settled.url ||= settled.target;
   if (settled.url) settled.url = webAddress(settled.url)?.href || String(settled.url);
-  if (action_type === 'app_open') settled.target = String(settled.target || settled.app || '').trim();
+  // Without the full stop that Whisper writes after "Open Notepad."
+  if (action_type === 'app_open') settled.target = String(settled.target || settled.app || '').trim().replace(/[.!?]+$/, '');
   if (action_type === 'desktop_click') {
     settled.x = Number(settled.x ?? NaN);
     settled.y = Number(settled.y ?? NaN);

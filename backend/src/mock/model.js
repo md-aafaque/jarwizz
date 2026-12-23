@@ -32,7 +32,7 @@ function mockReply(messages) {
   if (prompt.startsWith('You are helping a job-seeker')) {
     return 'Dear hiring team,\n\nI would like to apply for the Software Engineer role at Acme Corp. This letter was written in mock mode.\n\nKind regards';
   }
-  const command = prompt.match(/User command: ([\s\S]*)$/)?.[1].trim();
+  const command = prompt.match(/User command: ([\s\S]*)$/)?.[1].trim().replace(/[.!?]+$/, '');
   if (command === undefined) return 'This is mock mode, so no real model wrote this answer.';
   for (const [pattern, plan] of PLANS) {
     const match = command.toLowerCase().match(pattern);
