@@ -65,6 +65,8 @@ Step classified (read-only / reversible / irreversible)
                                     TTS: "Okay, cancelled."
 ```
 
+![The approval window shows the address, the subject and the text of the email](images/approval.png)
+
 **Approval Modal / spoken summary must include:**
 - Plain-language description of the action.
 - The exact payload if applicable (email body, form field values, file path).

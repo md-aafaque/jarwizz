@@ -6,7 +6,9 @@
 A voice assistant that runs on your own computer. A local language model plans what you ask for, and Jarwizz does it in the browser, on the desktop or in Gmail.
 The model never decides what is safe. Code does: sending an email, deleting a file or acting on an unknown website always waits for your yes.
 
-![The dashboard asks before it sends an email. It shows the address, the subject and the text](docs/images/approval.png)
+![Opening an app needs no approval. Before it sends an email, Jarwizz shows the address, the subject and the text and waits for a yes](docs/images/demo.gif)
+
+*Recorded in [mock mode](#try-it-without-a-model): no app opens and no email is sent.*
 
 - **Talk or type.** Hold Ctrl+Shift, speak, let go. Whisper and Piper turn speech into text and back on your computer.
 - **It acts.** Search and read the web, open apps, type, create files, look at your screen, read and write email, draft job applications.
