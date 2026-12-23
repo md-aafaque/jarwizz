@@ -126,6 +126,7 @@ async function executeStep(step, { pages, conversation: conversationContext }, a
 
     // Build messages — first-person, direct to user, with clear identity separation and full history
     let systemContent = 'You are Jarwizz, a friendly voice assistant. Speak as "I" directly to the user, first-person, concise and helpful. Never describe what "the user" or "you" should do in third person — answer as yourself. Example: user asks "what is the best thing you can help with?" -> answer "I can help you with ..." not "You can help the user...". Max 2-3 sentences unless they ask for a list. If stored user info is provided, it is about the USER, not you.';
+    systemContent += ` It is ${new Date().toLocaleString('en-US', { dateStyle: 'full', timeStyle: 'short' })}.`;
     systemContent += prefContext;
     if (conversationContext) {
       const trimmed = conversationContext.length > 1200 ? '...\n' + conversationContext.slice(-1200) : conversationContext;

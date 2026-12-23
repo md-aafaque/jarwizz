@@ -109,30 +109,50 @@ function buildGmailPlan(text) {
     // "... to sam@example.com telling them I'm late" is for the model to write
     return head.trim().endsWith(to) ? replyPlan(`What should the email say? For example: send an email to ${to} saying hello.`) : null;
   }
-  if (/^(?:draft|compose|write)\b.*\b(?:e-?mail|mail)\b/i.test(head) && !/\bsend\b/i.test(cmd)) {
-    return to || body ? { steps: [draft()] } : null;
+  if (body && /^(?:draft|compose|write)\b.*\b(?:e-?mail|mail)\b/i.test(head) && !/\bsend\b/i.test(cmd)) {
+    return { steps: [draft()] }; // without the text, as in "write an email about the heater", the model has to write it
   }
-  if (/\b(?:read|check|show|list|summary)\b/i.test(cmd) && /\b(?:e-?mails?|mails?|inbox)\b/i.test(cmd)) {
-    const count = Number(cmd.match(/\d+/)?.[0]) || 3;
+  // Only if that is the whole command: "read my last email and delete the invoice" is for the model
+  if (/^(?:read|check|show|list|summari[sz]e|get|give)\b(?:(?!\b(?:and|then)\b)[^.,;:])*\b(?:e-?mails?|mails?|inbox)(?:,? (?:please|now|for me))*[\s.!?]*$/i.test(cmd)) {
+    const count = Number(cmd.match(/\d+/)?.[0]) || (/\b(?:last|latest|newest) (?:e-?)?mail\b/i.test(cmd) ? 1 : 3);
     return { steps: [planStep('gmail_read', `Read ${count} recent emails`, { count })] };
   }
   return null;
 }
 
 /**
- * Detect job-application commands and build the plan directly (deterministic,
- * like the Gmail intercept) — avoids relying on the model to emit the 3 job steps.
+ * Commands about a job link, planned without the model. The posting is always read; a letter is only
+ * written, and the application only submitted, if the command asks for it.
  */
 function buildJobPlan(text) {
   const url = text.match(/(?:https?|file):\/\/[^\s'"]+/i)?.[0];
-  if (!url || !/(job|apply|application|posting|career|resume)/i.test(text)) return null;
-  return {
-    steps: [
-      planStep('job_listing_parse', 'Parse job posting', { url }),
-      planStep('job_draft', 'Draft tailored application', { listing: {} }),
-      planStep('job_application_submit', 'Submit application', { company: '', role: '', url, recipient_email: '', cover_letter: '' }),
-    ],
-  };
+  if (!url) return null;
+  const words = text.replace(url, ''); // "open https://example.com/jobs" is not about a job
+  if (!/\b(?:jobs?|apply|application|posting|careers?|resume|cover letter)\b/i.test(words)) return null;
+  const submit = /\b(?:apply|submit|send)\b/i.test(words) && !/\b(?:don['’]?t|do not|without|before)\b.*\b(?:apply|submit|send)/i.test(words);
+  const write = submit || /\b(?:draft|write|prepare|create|application|letter)\b/i.test(words);
+  const steps = [planStep('job_listing_parse', 'Parse job posting', { url })];
+  if (write) steps.push(planStep('job_draft', 'Draft tailored application', { listing: {} }));
+  if (submit) steps.push(planStep('job_application_submit', 'Submit application', { company: '', role: '', url, recipient_email: '', cover_letter: '' }));
+  return { steps };
+}
+
+const CLOCK_WORDS = new Set(('what whats which is it its the a current now right today todays tomorrow tomorrows yesterday yesterdays '
+  + 'was will be tell me please do you know can could give of day date time month year are we in and hey jarwizz').split(' '));
+
+/** Answers questions about the date and time from the system clock, because the model gets them wrong */
+function clockReply(text) {
+  const words = text.toLowerCase().replace(/[^a-z\d\s]/g, '').split(/\s+/).filter(Boolean);
+  const asks = pattern => words.some(word => pattern.test(word));
+  // Every word has to fit: "what is the weather today" is not a question about the clock
+  if (!words.every(word => CLOCK_WORDS.has(word)) || !asks(/^(?:date|time|day|month|year|todays?|tomorrows?|yesterdays?)$/)) return null;
+  const at = new Date();
+  const time = at.toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit' });
+  const move = asks(/^tomorrow/) ? 1 : asks(/^yesterday/) ? -1 : 0;
+  at.setDate(at.getDate() + move);
+  const date = at.toLocaleDateString('en-US', { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' });
+  if (move) return move > 0 ? `Tomorrow is ${date}.` : `Yesterday was ${date}.`;
+  return asks(/^time$/) && !asks(/^(?:date|day|month|year)$/) ? `It's ${time}.` : `Today is ${date}, and it's ${time}.`;
 }
 
 async function callLlamaCpp(messages, extra = {}) {
@@ -277,20 +297,9 @@ async function generatePlan(commandText, memoryContext = '', conversationContext
   const fixedPlan = buildGmailPlan(commandText) || buildJobPlan(commandText);
   if (fixedPlan) return fixedPlan;
 
-  // 3. DATE / TIME (system clock — always accurate)
-  const dateMatch = lowerCmd.replace(/[?!.,]/g, '').match(/\b(date|time|day|today|tomorrow|yesterday|clock|month|year)\b/);
-  const isDateCommand = dateMatch && (
-    /\b(what|when|which|tell|give|know|current|right now)\b/.test(lowerCmd) ||
-    lowerCmd.replace(/[?!.,]/g, '').split(/\s+/).filter(w => !['the', "what's", 'a', 'an', 'is', 'it'].includes(w)).length <= 3
-  );
-  if (isDateCommand) {
-    const now = new Date();
-    const dateStr = now.toLocaleDateString('en-US', { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' });
-    const timeStr = now.toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit' });
-    const isTimeOnly = lowerCmd.includes('time') && !lowerCmd.includes('date') && !lowerCmd.includes('day');
-    const reply = isTimeOnly ? `It's ${timeStr}.` : `Today is ${dateStr}, and it's ${timeStr}.`;
-    return replyPlan(reply, 'Tell user the date/time');
-  }
+  // 3. DATE / TIME
+  const clock = clockReply(commandText);
+  if (clock) return replyPlan(clock, 'Tell user the date/time');
 
   // 4. Everything else goes to the model — no more intercepts
   let memoryContextStr = memoryContext || '';
@@ -422,17 +431,11 @@ async function generatePlan(commandText, memoryContext = '', conversationContext
     })),
   };
 
-  // GUARD: if no image attachments are actually present, never emit vision steps.
-  // This prevents fetch failed cascades and malformed JSON when the model hallucinates vision.
-  const currentImageAttachments = (attachments || []).filter(a => (a.type || '').startsWith('image/'));
-  if (!currentImageAttachments.length) {
+  // Reading the screen takes its own screenshot and needs no attachment. It only must not stand in
+  // for a picture that is missing: "describe this photo" is not about the screen.
+  if (!imageAttachments.length && /\b(?:image|picture|photo)s?\b/i.test(commandText) && !/\bscreen\b/i.test(commandText)) {
     for (const step of plan.steps) {
-      if (step.action_type === 'read_screen' || /(describe|image|picture|photo|see|visual)/i.test(step.description || '')) {
-        step.action_type = 'answer_question';
-        step.payload = { source: 'llm', query: step.payload?.query || 'Answer user question' };
-        step.tier = 'read-only';
-        step.description = 'Answer user question';
-      }
+      if (step.action_type === 'read_screen') Object.assign(step, planStep('answer_question', 'Answer user question', { source: 'llm', query: commandText }));
     }
   }
 
