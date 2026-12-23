@@ -175,6 +175,10 @@ def speak(text, speed=None):
 
 _whisper_model = None
 
+# Shows Whisper how to write the name, which it otherwise hears as "Charles" or "John was". When a sound is
+# unclear, Whisper sometimes repeats this text, so it must not contain a command.
+STT_SAMPLE = "Hello Jarwizz. Thank you, Jarwizz."
+
 
 def get_whisper_model():
     global _whisper_model
@@ -191,6 +195,7 @@ def transcribe(audio_np):
         segments, info = model.transcribe(
             audio_np,
             language="en",
+            initial_prompt=STT_SAMPLE,
             condition_on_previous_text=False,  # prevents first-word repetition loops
             vad_filter=True,                    # trims leading noise/silence artifacts
             vad_parameters={"min_silence_duration_ms": 250},
