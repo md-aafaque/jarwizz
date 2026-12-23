@@ -19,6 +19,7 @@ function resolveSafePath(filePath) {
   const home = os.homedir();
   const text = String(filePath || '').trim();
   if (!text) throw new Error('No file was named');
+  if (/^[a-z][a-z\d+.-]+:\/\//i.test(text)) throw new Error(`${text} is a web address, not a file`);
   if (HOME.test(text)) return path.join(home, text.replace(HOME, ''));
 
   const absolute = path.resolve(home, text);
