@@ -155,6 +155,12 @@ function clockReply(text) {
   return asks(/^time$/) && !asks(/^(?:date|day|month|year)$/) ? `It's ${time}.` : `Today is ${date}, and it's ${time}.`;
 }
 
+/**
+ * For every request to the model server. "close" gives each one its own connection: a reused one may just be
+ * closing on the other side, for example after the computer froze for a few seconds. Then the request fails.
+ */
+const REQUEST_HEADERS = { 'Content-Type': 'application/json', Connection: 'close' };
+
 async function callLlamaCpp(messages, extra = {}) {
   const url = `${llamaUrl()}/v1/chat/completions`;
   const body = {
@@ -166,7 +172,7 @@ async function callLlamaCpp(messages, extra = {}) {
   };
   const res = await fetch(url, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers: REQUEST_HEADERS,
     body: JSON.stringify(body),
   });
   if (!res.ok) {
@@ -481,4 +487,4 @@ async function describeScreen(imageBuffer, prompt = "Describe what's visible on 
   return content.trim();
 }
 
-module.exports = { generatePlan, describeScreen, complete, completeJson, parseJson, MODEL_PATH };
+module.exports = { generatePlan, describeScreen, complete, completeJson, parseJson, MODEL_PATH, REQUEST_HEADERS };
