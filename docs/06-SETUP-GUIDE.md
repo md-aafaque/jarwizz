@@ -136,7 +136,7 @@ mkdir backend frontend voice-service
 ```bash
 cd backend
 npm init -y
-npm install express cors dotenv ws
+npm install express dotenv ws
 npm install -D nodemon
 ```
 

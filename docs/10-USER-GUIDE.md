@@ -63,6 +63,7 @@ What you'll hear/see:
 
 Any **irreversible** action — sending email, deleting a file, submitting a job application — pauses
 and asks for your approval. The voice assistant speaks the request and listens for **"yes"** / **"no"**.
+"Okay" on its own is not enough, and any "no", "don't" or "stop" rejects.
 In the dashboard, an approval modal shows every field that will be changed. Nothing irreversible
 happens without your explicit go-ahead.
 
