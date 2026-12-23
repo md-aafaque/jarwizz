@@ -4,7 +4,7 @@ Follow in order. Each step is independently testable before moving on.
 
 ## 0. Prerequisites
 
-- Node.js 20+, npm
+- Node.js 22+, npm
 - Python 3.10+
 - Git
 - A working microphone and speakers
@@ -33,7 +33,7 @@ cmake --build build --config Release
 ```
 On Linux the same CMake flags apply (`-DGGML_VULKAN=1`). Prebuilt Vulkan-enabled binaries are also published on the llama.cpp releases page — if you use a prebuilt zip, verify the filename/build notes explicitly mention Vulkan; a CPU-only build will silently run without GPU offload.
 
-Verify the build reports Vulkan at startup — running `llama-server --help` should list `--vulkan` / Vulkan-related flags, and starting the server (step 1c) must log `vulkan` device detection, not just `cpu`.
+Verify the build can use your GPU: `llama-server --list-devices` should show it, for example as `Vulkan0`. A CPU-only build lists no Vulkan device.
 
 ### 1b. Choose and download a model GGUF
 
@@ -53,7 +53,7 @@ Pick by available VRAM (weights + KV cache + projector must fit together):
 
 | VRAM | Recommended | Notes |
 |---|---|---|
-| ~4 GB | **Qwen3-VL-4B** Q4_K_M (~2.6 GB + mmproj) | Full feature set including vision; expect partial CPU offload and slower planning |
+| ~4 GB | **Qwen3-VL-4B** Q4_K_M (~2.6 GB + mmproj) | Full feature set including vision. The language model fits on the card, the vision part runs on the CPU (see §1d) |
 | ~4 GB, no vision needed | Qwen3-4B-Instruct-2507 / Gemma 3 4B / Phi-4-mini, Q4_K_M | Faster and noticeably better at conversation/planning than a VL model squeezed onto the same card |
 | 8 GB | **Qwen3-VL-8B** Q4_K_M (~5.0 GB + mmproj) | Current dev-machine pick; full GPU offload with 8k context |
 | 12–16 GB+ | Larger VL models or an 8B at higher quant | Better reasoning; same setup steps |
@@ -63,7 +63,7 @@ Download the chosen files:
 ```bash
 pip install -U "huggingface_hub[cli]"
 # Example — the 4B vision model:
-huggingface-cli download Qwen/Qwen3-VL-4B-GGUF --include "*Q4_K_M*" --local-dir ./models
+huggingface-cli download Qwen/Qwen3-VL-4B-Instruct-GGUF --include "*Q4_K_M*" "mmproj*F16*" --local-dir ./models
 # Vision models also need the projector file (mmproj-*.gguf) — see §9c for why it is mandatory.
 # Place them in e.g. C:\models\  (Windows)  or  ~/models/  (Linux/macOS)
 ```
@@ -84,16 +84,14 @@ This test has two mandatory checks. Do not skip (a): a CPU-only llama.cpp build 
 # Adjust paths to where you built/downloaded:
 ./build/bin/llama-server \
   --model /path/to/qwen3-vl-4b-q4_k_m.gguf \
-  --vulkan \
+  --mmproj /path/to/mmproj.gguf \
   --gpu-layers 99 \
   --ctx-size 8192 \
   --host 127.0.0.1 --port 8080
-# On Windows: .\build\bin\Release\llama-server.exe --model C:\models\qwen3-vl-4b-q4_k_m.gguf --vulkan --gpu-layers 99 --ctx-size 8192 --host 127.0.0.1 --port 8080
+# On Windows: .\build\bin\Release\llama-server.exe --model C:\models\qwen3-vl-4b-q4_k_m.gguf --mmproj C:\models\mmproj.gguf --gpu-layers 99 --ctx-size 8192 --host 127.0.0.1 --port 8080
 ```
-> **Dev-machine note (AMD RX 5500M, 4 GB VRAM):** `--gpu-layers 99` **OOMs** on this GPU.
-> The validated config is `--gpu-layers 5 --device Vulkan1 --ctx-size 2048` (Vulkan1 = the discrete
-> AMD GPU; Vulkan0 is the integrated adapter). The launcher `scripts/start-jarwizz.ps1` uses this.
-> Pick the highest `--gpu-layers` that does **not** OOM on your GPU.
+A Vulkan build uses the GPU without being told to. If `--list-devices` shows more than one, choose with
+`--device`: on a laptop `Vulkan0` is often the integrated graphics and `Vulkan1` the real card.
 
 **(a) Verify Vulkan is actually in use (not silently CPU-only):**
 - The server log on startup must mention `vulkan` / `Vulkan` and enumerate your GPU (e.g. `AMD Radeon RX 5500M` / `gfx1012`). If the log only mentions `cpu` or shows `0 layers offloaded`, the build is CPU-only — rebuild with `-DGGML_VULKAN=1` or use a known Vulkan-enabled binary.
@@ -117,13 +115,38 @@ IMAGE_B64=$(base64 -w 0 /path/to/test-image.png)
 
 curl http://127.0.0.1:8080/v1/chat/completions \
   -H "Content-Type: application/json" \
-  -d "{\"model\":\"qwen3-vl-4b\",\"messages\":[{\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"Describe what is visible in this image in one sentence.\"},{\"type\":\"image_url\",\"image_url\":{\"url\":\"data:image/png;base64,'$IMAGE_B64'\"}}]]},\"temperature\":0.2}"
+  -d "{\"model\":\"qwen3-vl-4b\",\"messages\":[{\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"Describe what is visible in this image in one sentence.\"},{\"type\":\"image_url\",\"image_url\":{\"url\":\"data:image/png;base64,$IMAGE_B64\"}}]}],\"temperature\":0.2}"
 # Expect: a one-sentence description of the image. If the server returns an error about images/unsupported content, the model file or server version does not support vision — re-check you downloaded Qwen3-VL (not text-only Qwen3) and are on a recent llama.cpp build.
 ```
 
 **Latency check:** both calls should complete in a time that feels interactive on this hardware (seconds, not minutes). There is no fixed millisecond threshold — judge whether the delay would be tolerable mid-task while voice-controlling Jarwizz. If either call takes unreasonably long or Vulkan offload is not active, stop and reassess quantization/model choice before continuing — see `07-IMPLEMENTATION-PLAN.md` Phase 0.5.
 
 Keep this server running for subsequent phases — the orchestrator will call it via `LLAMACPP_URL` (see §2 below). Stop it with Ctrl+C when done testing.
+
+### 1d. Cards with about 4 GB
+
+The language model (2.5 GB), its context and the vision projector (0.8 GB) do not all fit on such a card. The
+server still starts, but the first image crashes it. Keep the projector on the CPU instead:
+
+```
+--gpu-layers 99 --no-mmproj-offload --ctx-size 2048 --image-max-tokens 1024
+```
+
+`--image-max-tokens` shrinks large images. Without it a full-HD screenshot alone fills a context of 2,048 tokens,
+and the server refuses it.
+
+The projector then uses about 0.9 GB of normal memory. On a computer with 8 GB, close other large programs first: with
+an editor and a browser open, ours ran low on memory after 25 minutes.
+
+Measured on 2026-12-23 with Qwen3-VL-4B Q4_K_M on an RX 5500M (4 GB) and a Ryzen 5 5600H, llama.cpp b10612:
+
+| Options | Writes | Plan for a web search | "What's on my screen", full HD |
+|---|---|---|---|
+| `--gpu-layers 32`, projector on the GPU | 22 tokens/s | 9.4 s | refused; a smaller image crashed the server |
+| `--gpu-layers 99 --no-mmproj-offload --image-max-tokens 1024` | 42 tokens/s | 5.1 s | 34 s |
+
+`scripts/start-jarwizz.ps1` uses the second row, unless `LLAMACPP_ARGS` is set in `backend/.env`. If you set it
+earlier, change it there too.
 
 ## 2. Scaffold the repo
 
@@ -146,8 +169,8 @@ PORT=4000
 MODEL_PROVIDER=llamacpp
 LLAMACPP_URL=http://127.0.0.1:8080
 MODEL_PATH=/path/to/qwen3-vl-4b-q4_k_m.gguf
-# Optional tuning for the server process (if you launch it from Node):
-# LLAMACPP_ARGS=--vulkan --gpu-layers 99 --ctx-size 8192
+# Optional, for scripts/start-jarwizz.ps1: replaces all its llama-server options, so it has to name the model too
+# LLAMACPP_ARGS=--model C:\models\qwen3-vl-4b-q4_k_m.gguf --mmproj C:\models\mmproj.gguf --gpu-layers 99 --ctx-size 8192
 # Filled in later when funded:
 # CLOUD_MODEL_PROVIDER=anthropic
 # CLOUD_MODEL_API_KEY=
@@ -291,10 +314,10 @@ VRAM). This section is the Linux equivalent, and reflects the machine Jarwizz no
 | | Windows (original) | Linux (current) |
 |---|---|---|
 | GPU | RX 5500M, 4 GB VRAM | **RX 7600, 8 GB VRAM** (Navi 33, RADV) |
-| Model | Qwen3-VL-4B Q4_K_M, `--gpu-layers 5` (mostly CPU) | **Qwen3-VL-8B Q4_K_M, `--gpu-layers 99`** (full offload) |
+| Model | Qwen3-VL-4B Q4_K_M, vision on the CPU (§1d) | **Qwen3-VL-8B Q4_K_M, `--gpu-layers 99`** (full offload) |
 | Screen capture | PowerShell `CopyFromScreen` | XDG desktop portal |
 | Keyboard/mouse | `SendKeys` + `user32` | `ydotool` (uinput) |
-| App launching | `cmd /c start` | `gio launch` / PATH lookup / `xdg-open` |
+| App launching | PowerShell `Start-Process` | `gio launch` / PATH lookup / `xdg-open` |
 | Push-to-talk | `pynput` | `evdev` (pynput cannot see keys on Wayland) |
 | Launcher | `scripts/start-jarwizz.ps1` | `scripts/start-jarwizz.sh` |
 
@@ -435,11 +458,13 @@ Two things that make those panes actually useful, both easy to get wrong:
 | What | Command | Needs |
 |---|---|---|
 | Backend | `npm test` in `backend/` | Node 22+, and Chrome or `npx playwright install chromium` |
+| Dashboard | `npm test` in `frontend/` | Node 22+ |
 | Voice service | `pytest` in `voice-service/` | `pip install -r requirements-dev.txt` |
+| Plans of the real model | `npm run eval` in `backend/` | the model server; see `12-EVALUATION.md` |
 | Speech models | `pytest -m models` | `requirements.txt` and the Piper voice; Whisper downloads on first use |
 | Audio hardware | `pytest -m manual -s` | microphone, speakers and you |
 
-The first two run in CI on every pull request. They need no model server, Gmail account, microphone or speakers.
+The first three run in CI on every pull request. They need no model server, Gmail account, microphone or speakers.
 
 `npm run mock` in `backend/` starts the whole backend in mock mode: the model, browser, desktop and Gmail are
 fake, `backend/.env` is ignored, and all data goes to a temporary folder. Approvals, chats and the dashboard work
