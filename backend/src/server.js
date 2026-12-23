@@ -330,22 +330,14 @@ app.post('/chats/:id/command', async (req, res) => {
       conversationContext += `\n\nThe user attached these files:\n${attNote}\nIf an image was attached and the command relates to it, describe or use it.`;
     }
 
-    // Collect all historical image attachments for vision recall (must be before classifyComplexity)
+    // Collect all historical image attachments for vision recall
     const historyImages = history.flatMap(m => (m.attachments || []).filter(a => (a.type || '').startsWith('image/')));
-    // Fast-path classifier: tier 0-3, ~80ms, decides depth before full planning
-    const { classifyComplexity } = require('./model/llamacppClient');
-    const hasImageNow = attachments.some(a => (a.type || '').startsWith('image/'));
-    const hasImageHistory = historyImages.some(a => (a.type || '').startsWith('image/'));
-    const lowerForClassify = text.toLowerCase();
-    const hasImage = hasImageNow || (hasImageHistory && lowerForClassify.includes('previous') && lowerForClassify.includes('image'));
-    const classification = await classifyComplexity(text, hasImage);
-    console.log(`[CLASSIFY] tier=${classification.tier} vision=${classification.needsVision} tools=${classification.needsTools} verify=${classification.needsVerify}`);
-    // Tier 0 direct chat already handled via generatePlan's greeting shortcut, but list prompts is Tier 0 with direct recall
     // Direct memory recall for pure list queries and "what did I just ask" — bypass LLM which hallucinates no-access
     const lowerText = text.toLowerCase();
     const isListQuery = (lowerText.includes('list') && lowerText.includes('prompt')) || lowerText.includes('previous prompts') || lowerText.includes('what did i say') || lowerText.includes('what did i just send') || lowerText.includes('what did i just ask') || lowerText.includes('what i just asked') || (lowerText.includes('previous to this') && lowerText.includes('what')) || (lowerText.includes('typo') && lowerText.includes('previous')) || (lowerText.includes('previous') && lowerText.includes('asked you'));
     const isImageHistoryQuery = lowerText.includes('describe') && lowerText.includes('previous') && lowerText.includes('image');
-    if (classification.tier === 0 && isListQuery && !isImageHistoryQuery) {
+    const isAction = /^(?:please )?(?:open|search|find|look up|go to|type|write|create|send|fix|replace)\b/.test(lowerText);
+    if (isListQuery && !isImageHistoryQuery && !isAction) {
       const userPrompts = history.filter(m => m.role === 'user').map(m => m.content);
       const reply = userPrompts.length
         ? `Here are your previous prompts in this session:\n${userPrompts.map((p,i) => `${i+1}. ${p}`).join('\n')}`
@@ -376,8 +368,6 @@ app.post('/chats/:id/command', async (req, res) => {
     if (effectiveAttachments.length) plan._attachments = effectiveAttachments;
     if (historyImages.length) plan._historyAttachments = historyImages;
     plan._chatId = chatId;
-    plan._needsVerify = classification.needsVerify;
-    plan._tier = classification.tier;
 
     plan._originalCommand = text;
     const { task_id, results, _reply } = await runPlan(plan, broadcast, isStopped);

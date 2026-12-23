@@ -3,7 +3,7 @@ const { test, before, after } = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
-const { startBackend, stop } = require('./helpers');
+const { startBackend, stop, plan } = require('./helpers');
 const { DATA_DIR } = require('../src/config');
 
 let jarwizz;
@@ -33,6 +33,19 @@ test('stored facts about the user reach the model that answers', async () => {
   await jarwizz.command('which colour do I like most');
   const [system] = jarwizz.model.requests.at(-1);
   assert.match(system.content, /favourite_colour: teal/);
+});
+
+test('an answer gets the command, and what the plan has just read', async () => {
+  const command = 'show me my emails and tell me if one is urgent';
+  const normalReply = jarwizz.model.reply;
+  jarwizz.model.reply = ([system]) => (system.content.includes('Return ONLY valid JSON')
+    ? plan({ action_type: 'gmail_read', payload: { count: 3 } }, { action_type: 'answer_question', payload: { source: 'assistant' } })
+    : 'None of them is urgent.');
+  await jarwizz.command(command);
+  jarwizz.model.reply = normalReply;
+  const [system, question] = jarwizz.model.requests.at(-1);
+  assert.equal(question.content, command);
+  assert.match(system.content, /alice@example\.com: Project Update/);
 });
 
 test('finished commands show up in the history', async () => {
@@ -69,6 +82,15 @@ test('a chat keeps its messages and takes its title from the first one', async (
   assert.equal((await api('PATCH', `/chats/${chat.id}`, { title: 'Sky' })).body.title, 'Sky');
   await api('DELETE', `/chats/${chat.id}`);
   assert.equal((await api('GET', `/chats/${chat.id}`)).status, 404);
+});
+
+test('a chat command asks the model only once', async () => {
+  const { body: chat } = await api('POST', '/chats', {});
+  const before = jarwizz.model.requests.length;
+  const { body } = await api('POST', `/chats/${chat.id}/command`, { text: 'search for a list of prompts' });
+  assert.equal(body.results[0].action_type, 'browser_open');
+  await api('POST', `/chats/${chat.id}/command`, { text: 'what did I just ask' }); // answered from the chat itself
+  assert.equal(jarwizz.model.requests.length - before, 1);
 });
 
 test('a chat takes one command at a time', async () => {

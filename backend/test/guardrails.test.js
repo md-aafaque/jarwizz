@@ -92,6 +92,7 @@ test('paths lead to one real place in the home folder', () => {
     assert.equal(resolveSafePath(file), expected, file);
   }
   for (const nothing of ['', '  ', undefined]) assert.throws(() => resolveSafePath(nothing), /No file/);
+  assert.throws(() => deletablePath('https://github.com/me/test'), /web address/);
 });
 
 test('a drive, the home folder and Jarwizz itself can never be deleted', () => {

@@ -7,6 +7,7 @@
     "start": "node src/server.js",
     "dev": "nodemon src/server.js",
     "mock": "node src/server.js --mock",
+    "eval": "node eval/run.js",
     "test": "node --test \"test/**/*.test.js\""
   },
   "keywords": [],
