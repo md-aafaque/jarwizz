@@ -1,4 +1,5 @@
 import { useRef, useEffect } from 'react';
+import { API } from '../api';
 import { STATE_LABELS } from '../planSteps';
 
 const TIER_STYLES = {
@@ -227,15 +228,16 @@ function InlineThinking({ task, onToggle }) {
 
 function AttachmentChip({ attachment }) {
   const isImage = (attachment.type || '').startsWith('image/');
+  const url = API + attachment.url;
   if (isImage) {
     return (
-      <a href={attachment.url} target="_blank" rel="noreferrer" className="block">
-        <img src={attachment.url} alt={attachment.name} className="max-h-36 rounded-lg border border-white/10 hover:border-green-primary/30 transition-colors" />
+      <a href={url} target="_blank" rel="noreferrer" className="block">
+        <img src={url} alt={attachment.name} className="max-h-36 rounded-lg border border-white/10 hover:border-green-primary/30 transition-colors" />
       </a>
     );
   }
   return (
-    <a href={attachment.url} target="_blank" rel="noreferrer" className="text-[11px] font-mono text-green-400 border border-white/10 rounded-full px-3 py-1 hover:border-green-500/30 bg-white/[0.03]">
+    <a href={url} target="_blank" rel="noreferrer" className="text-[11px] font-mono text-green-400 border border-white/10 rounded-full px-3 py-1 hover:border-green-500/30 bg-white/[0.03]">
       📎 {attachment.name || 'file'}
     </a>
   );
