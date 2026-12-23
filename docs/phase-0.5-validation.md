@@ -14,7 +14,7 @@
 - **Vulkan GPU offload active?** YES with caveat: `--gpu-layers 99` (docs example) **OOMs** (`vk::Device::allocateMemory: ErrorOutOfDeviceMemory` 353 MB + 10 KB) on this 4GB discrete card. With `--gpu-layers 5 --device Vulkan1 --ctx-size 2048` the model loads and inference succeeds; `--gpu-layers 15` also loads but decode OOMs (161 KB). Working config for this hardware is **5 layers on Vulkan1**, not 99. The 4GB VRAM is insufficient for full offload of Qwen3-VL-4B Q4_K_M + 8k ctx; 8GB VRAM card would fit 99 as docs assumed.
 
 **Model:**
-- `Qwen/Qwen3-VL-4B-Instruct-GGUF:Q4_K_M` via `--hf-repo` auto-download (Hugging Face cache `C:\Users\aafaq\.cache\huggingface\hub\models--Qwen--Qwen3-VL-4B-Instruct-GGUF`)
+- `Qwen/Qwen3-VL-4B-Instruct-GGUF:Q4_K_M` via `--hf-repo` auto-download (Hugging Face cache `%USERPROFILE%\.cache\huggingface\hub\models--Qwen--Qwen3-VL-4B-Instruct-GGUF`)
 - Files: `Qwen3VL-4B-Instruct-Q4_K_M.gguf` (~2.6 GB) + `mmproj-Qwen3VL-4B-Instruct-Q8_0.gguf` (~433 MB) — correctly auto-selected via `mmproj` Q8_0.
 
 **Server:** `llama-b10612-bin-win-vulkan-x64` prebuilt (`ggml-vulkan.dll` 54 MB) listening on `http://127.0.0.1:8080`, `n_ctx_slot 2048`, `n_slots 4`, `llama threadpool 6 threads`.
@@ -41,4 +41,4 @@
 
 **Checkpoint verdict:** **PASS with condition** — both text and vision calls succeed, Vulkan offload confirmed active on `Vulkan1` with `5 layers` (not 99). The `99 layers` example in docs is too aggressive for 4GB VRAM; recommend updating `06-SETUP-GUIDE.md:1c` and `.env` `LLAMACPP_ARGS` to ` --gpu-layers 20-30` or auto-fit, and `ctx-size 2048` for this hardware. Do not proceed to Phase 1 with `99`; proceed with `5` (or tuned) after documenting.
 
-**Next:** Phase 1 can proceed using `backend/src/model/llamacppClient.js` (`generatePlan` + `describeScreen`) against this running server. Keep server alive: `C:\Users\aafaq\AppData\Local\Temp\opencode\llama-b10612-vulkan\llama-server.exe --hf-repo Qwen/Qwen3-VL-4B-Instruct-GGUF:Q4_K_M --ctx-size 2048 --host 127.0.0.1 --port 8080 --gpu-layers 5 --device Vulkan1`
+**Next:** Phase 1 can proceed using `backend/src/model/llamacppClient.js` (`generatePlan` + `describeScreen`) against this running server. Keep server alive: `llama-server.exe --hf-repo Qwen/Qwen3-VL-4B-Instruct-GGUF:Q4_K_M --ctx-size 2048 --host 127.0.0.1 --port 8080 --gpu-layers 5 --device Vulkan1`

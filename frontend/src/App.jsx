@@ -5,6 +5,7 @@ import ChatSidebar from './components/ChatSidebar';
 import ApprovalModal from './components/ApprovalModal';
 import LogViewer from './components/LogViewer';
 import TitleBar from './components/TitleBar';
+import { plannedSteps, stepsAfter } from './planSteps';
 
 const API = '';
 const WS_URL = 'ws://127.0.0.1:4000/ws';
@@ -142,10 +143,10 @@ export default function App() {
             pushTask(chatId, {
               task_id: data.plan?.task_id || data.plan?.steps?.[0]?.step_id,
               command: data.plan?._originalCommand || 'Task',
-              steps: [],
+              steps: plannedSteps(data.plan),
               totalSteps: data.plan?.steps?.length || 0,
               status: 'running',
-              expanded: false,
+              expanded: true,
               createdAt: Date.now(),
             });
             setOrbState('processing');
@@ -158,13 +159,7 @@ export default function App() {
           case 'step_skipped': {
             const chatId = data.chat_id || currentRunChat.current;
             if (!chatId) break;
-            updateLastTask(chatId, (t) => {
-              const existing = t.steps || [];
-              if (existing.some(s => s.step_id === data.step_id)) {
-                return { ...t, steps: existing.map(s => s.step_id === data.step_id ? data : s) };
-              }
-              return { ...t, steps: [...existing, data] };
-            });
+            updateLastTask(chatId, t => ({ ...t, steps: stepsAfter(t.steps, event, data) }));
             setOrbState('executing');
             break;
           }
@@ -180,16 +175,14 @@ export default function App() {
           case 'pending_approval':
             console.log('[APPROVAL] Received:', data);
             setApproval(prev => (prev && prev.step_id === data.step_id ? prev : data));
+            updateLastTask(data.chat_id || currentRunChat.current, t => ({ ...t, steps: stepsAfter(t.steps, event, data) }));
             setOrbState('awaiting_approval');
             break;
 
           case 'step_approved':
-            setApproval(null);
-            setOrbState('executing');
-            break;
-
           case 'step_rejected':
             setApproval(null);
+            updateLastTask(data.chat_id || currentRunChat.current, t => ({ ...t, steps: stepsAfter(t.steps, event, data) }));
             setOrbState('executing');
             break;
 
@@ -219,10 +212,8 @@ export default function App() {
             const chatId = data.chat_id || currentRunChat.current;
             setOrbState('idle');
             if (chatId) {
-              updateLastTask(chatId, t => ({ ...t, status: 'done' }));
+              updateLastTask(chatId, t => ({ ...t, status: 'done', expanded: false }));
               setPendingByChat(prev => { const n = new Set(prev); n.delete(chatId); return n; });
-            } else if (currentRunChat.current) {
-              updateLastTask(currentRunChat.current, t => ({ ...t, status: 'done' }));
             }
             currentRunChat.current = null;
             break;
