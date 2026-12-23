@@ -97,7 +97,6 @@ async function executeStep(step, sharedPages, conversationContext) {
     } catch {}
 
     // Build messages — first-person, direct to user, with clear identity separation and full history
-    const identityNote = '\n\nCRITICAL: You are Jarwizz, the assistant. The user is Aafaque (or as per stored info). Never claim to be the user. When asked "Who are you?" answer "I am Jarwizz". You have full memory of the current chat session — use the Previous conversation history to answer questions about previous prompts, typos, or images.';
     let systemContent = 'You are Jarwizz, a friendly voice assistant. Speak as "I" directly to the user, first-person, concise and helpful. Never describe what "the user" or "you" should do in third person — answer as yourself. Example: user asks "what is the best thing you can help with?" -> answer "I can help you with ..." not "You can help the user...". Max 2-3 sentences unless they ask for a list. If stored user info is provided, it is about the USER, not you.';
     if (conversationContext) {
       const trimmed = conversationContext.length > 1200 ? '...\n' + conversationContext.slice(-1200) : conversationContext;
@@ -106,6 +105,7 @@ async function executeStep(step, sharedPages, conversationContext) {
     const messages = [{ role: 'system', content: systemContent }];
 
     const stepAttachments = p._attachments || [];
+    systemContent += prefContext;
     const imgAtts = stepAttachments.filter(a => (a.type || '').startsWith('image/'));
     const query = (p.query || '').toLowerCase();
     const mentionsImage = /(image|describe|see|picture|photo|visual)/.test(query);
