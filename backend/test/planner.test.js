@@ -49,6 +49,17 @@ test('a spoken command works like a typed one, although Whisper adds capitals an
   assert.equal(model.requests.length, 0);
 });
 
+test('a command may start with the name', async () => {
+  for (const said of ['Jarwizz, open Notepad.', 'Hey Jarvis, open Notepad.', 'jarwizz open notepad']) {
+    assert.equal((await generatePlan(said)).steps[0].payload.target, 'notepad', said);
+  }
+  for (const said of ['Thank you, Jarwizz.', 'Jarwizz, thanks!']) assert.match((await generatePlan(said))._reply, /welcome/);
+  for (const said of ['Jarwizz is slow today.', 'Search for Jarvis']) {
+    await generatePlan(said);
+    assert.ok(model.requests.at(-1).at(-1).content.endsWith(`User command: ${said}`), said);
+  }
+});
+
 test('a request to the model does not go out on a connection that is just closing', async () => {
   // Model servers close idle connections. This one does it at the worst moment: when the next request arrives.
   const used = new WeakSet();

@@ -231,8 +231,13 @@ async function completeJson(messages, opts = {}) {
   return parseJson(content);
 }
 
-async function generatePlan(commandText, memoryContext = '', conversationContext = '', attachments = []) {
-  const lowerCmd = commandText.toLowerCase().trim().replace(/[.!?]+$/, ''); // Whisper writes "Thank you."
+// "Jarwizz, open Notepad" means "open Notepad". But "Jarwizz is slow" is about Jarwizz.
+const CALLED_BY_NAME = /^\s*(?:(?:hey|hi|hello|okay|ok)[\s,]+)?(?:jarwizz|jarvis)\b(?!\s+(?:is|was|has)\b)[\s,.!:]+(?=\w)/i;
+
+async function generatePlan(userText, memoryContext = '', conversationContext = '', attachments = []) {
+  const commandText = userText.replace(CALLED_BY_NAME, '');
+  // Whisper writes "Thank you, Jarwizz."
+  const lowerCmd = commandText.toLowerCase().trim().replace(/[.!?]+$/, '').replace(/[\s,]+(?:jarwizz|jarvis)$/, '');
 
   // 1. GREETINGS (fast, no LLM)
   const greetings = {
