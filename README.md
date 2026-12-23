@@ -17,37 +17,32 @@ The model never decides what is safe. Code does: sending an email, deleting a fi
 ## How it works
 
 ```mermaid
-flowchart LR
+%%{init: {"flowchart": {"rankSpacing": 40, "subGraphTitleMargin": {"top": 6, "bottom": 22}}}}%%
+flowchart TB
   you(["You"])
-
-  subgraph voice["voice-service (Python)"]
-    stt["faster-whisper<br/>speech to text"]
-    tts["Piper<br/>text to speech"]
-  end
-
-  dash["Dashboard<br/>(React)"]
+  voice["voice-service (Python)<br/>faster-whisper, Piper"]
+  dash["Dashboard (React)<br/>chat, plan, approval, log"]
 
   subgraph backend["backend (Node.js)"]
     planner["Planner<br/>command to steps"]
-    guard{"Guardrails<br/>risk tier<br/>of each step"}
+    memory[("SQLite<br/>chats, history, profile")]
+    guard{{"Guardrails<br/>risk tier of each step"}}
     ask["Approval"]
-    router["Router"]
-    memory[("SQLite<br/>chats, history,<br/>profile")]
+    router["Router and channels<br/>Gmail API, browser,<br/>desktop, job postings,<br/>chat answer"]
   end
 
   llm["llama.cpp<br/>Qwen3-VL-4B"]
-  channels["Channels<br/>Gmail API, browser,<br/>desktop, job postings,<br/>chat answer"]
 
-  you -- "hold Ctrl+Shift" --> stt --> planner
-  you -- "type" --> dash --> planner
-  planner <--> llm
+  you <-- "hold Ctrl+Shift" --> voice
+  you <-- "type" --> dash
+  voice <--> planner
+  dash <--> planner
   planner <--> memory
   planner --> guard
+  planner <--> llm
   guard -- "can be undone" --> router
   guard -- "can't be undone" --> ask
   ask -- "your yes" --> router
-  router --> channels
-  channels -- "result" --> tts --> you
 ```
 
 1. The **planner** turns a command into steps such as `browser_open` or `gmail_send`. Fixed rules plan the simplest commands, the local model plans the rest.
