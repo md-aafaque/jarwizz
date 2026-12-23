@@ -16,5 +16,4 @@ backend/memory-embeddings.jsonl
 backend/uploads/
 frontend/public/jarvis-*.wav
 frontend/public/jarvis-*.mp3
-voice-service/tts/models/*.onnx
-voice-service/tts/models/*.onnx.json
+voice-service/tts/models/
