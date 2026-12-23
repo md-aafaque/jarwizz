@@ -45,6 +45,7 @@ function mockReply(messages) {
 async function startMockModel() {
   const model = { reply: mockReply, requests: [] };
   const server = http.createServer((req, res) => {
+    if (req.method === 'GET') return res.end('{}'); // health and settings
     let body = '';
     req.on('data', chunk => { body += chunk; });
     req.on('end', async () => {
