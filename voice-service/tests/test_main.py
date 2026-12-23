@@ -92,7 +92,7 @@ def test_dictation_endpoint_transcribes_posted_audio(monkeypatch):
         port = free.getsockname()[1]
     main.start_dictation_server(port)
     audio = np.zeros(1600, dtype=np.float32).tobytes()
-    with urllib.request.urlopen(f"http://127.0.0.1:{port}/stt", data=audio, timeout=5) as reply:
+    with urllib.request.urlopen(f"http://127.0.0.1:{port}/stt", data=audio, timeout=30) as reply:
         assert json.load(reply) == {"text": "1600 samples", "confidence": 0.99}
 
 
@@ -104,6 +104,20 @@ def test_commands_go_to_the_voice_chat_when_there_is_one(backend, monkeypatch):
     monkeypatch.setattr(main, "VOICE_CHAT_ID", "7")
     assert main.send_command("hello") == {"reply": "b"}
     assert backend.requests[-1] == ("POST /chats/7/command", {"text": "hello"})
+
+
+@pytest.mark.parametrize("result, said", [
+    ({"reply": "The whole text of a long page", "spoken": "I put the text of the page in the chat."}, "I put the text of the page in the chat."),
+    ({"reply": "It is noon."}, "It is noon."),
+])
+def test_long_replies_are_shown_not_read_out(backend, monkeypatch, result, said):
+    spoken = []
+    backend.replies = {"POST /command": result}
+    monkeypatch.setattr(main, "speak", spoken.append)
+    monkeypatch.setattr(main, "set_state", lambda state: None)
+    monkeypatch.setattr("sys.argv", ["main.py", "--text", "read example.com"])
+    main.main()
+    assert spoken == [said]
 
 
 def test_a_missing_backend_is_reported_not_raised():
@@ -143,7 +157,7 @@ def test_an_approval_request_is_read_out_and_then_listened_for(monkeypatch):
     with pytest.raises(KeyboardInterrupt):
         main.ws_listener()
     assert spoken[0].startswith("I need your approval to delete C:\\notes.txt.")
-    assert asked.get(timeout=5) == "42"
+    assert asked.get(timeout=30) == "42"
 
 
 @pytest.fixture

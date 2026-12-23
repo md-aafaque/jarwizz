@@ -20,14 +20,18 @@ async function startBackend() {
   await once(ws, 'open');
 
   async function request(method, path, body) {
-    const json = body && { headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) };
-    const res = await fetch(base + path, { method, ...json });
+    const options = { method, headers: { Connection: 'close' } }; // a reused one can break when the machine freezes
+    if (body) {
+      options.headers['Content-Type'] = 'application/json';
+      options.body = JSON.stringify(body);
+    }
+    const res = await fetch(base + path, options);
     return { status: res.status, body: await res.json() };
   }
 
   /** Data of the first `name` event recorded at position `from` or later. */
   async function waitFor(name, from = 0) {
-    const signal = AbortSignal.timeout(5000);
+    const signal = AbortSignal.timeout(30_000); // CI machines sometimes freeze for 15 seconds
     for (;;) {
       const found = events.slice(from).find(e => e.event === name);
       if (found) return found.data;

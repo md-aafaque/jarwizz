@@ -3,6 +3,7 @@ const { NeedsApproval, classifyStep, describeStep } = require('../guardrails/cla
 const { logAction } = require('../guardrails/logger');
 const { hostOf } = require('../guardrails/whitelist');
 const { chooseChannel } = require('../router/chooseChannel');
+const { REQUEST_HEADERS } = require('../model/llamacppClient');
 const { executeBrowserAction } = require('../automation/browser/handlers');
 const { closeBrowser, newPage } = require('../automation/browser/playwrightRunner');
 const { readRecentEmails, draftEmail, findDraft, sendEmail } = require('../integrations/gmail/client');
@@ -188,7 +189,7 @@ async function executeStep(step, { pages, conversation: conversationContext, rea
       try {
         response = await fetch(`${LLAMACPP_URL.replace(/\/$/, '')}/v1/chat/completions`, {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
+          headers: REQUEST_HEADERS,
           body: JSON.stringify({
             model: LLAMACPP_MODEL,
             messages,
@@ -219,7 +220,7 @@ async function executeStep(step, { pages, conversation: conversationContext, rea
           fallbackMessages.push({ role: 'user', content: fallbackQuery });
           response = await fetch(`${LLAMACPP_URL.replace(/\/$/, '')}/v1/chat/completions`, {
             method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
+            headers: REQUEST_HEADERS,
             body: JSON.stringify({ model: LLAMACPP_MODEL, messages: fallbackMessages, stream: false, temperature: 0.2 }),
           });
           if (!response.ok) {

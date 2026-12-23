@@ -8,6 +8,7 @@ const { MOCK, TEMP_DIR, DATA_DIR } = require('./config'); // also loads .env, so
 
 const { generatePlan } = require('./model/llamacppClient');
 const { requestStop, stopSignal, runPlan, approveStep, rejectStep, shutdown } = require('./orchestrator/taskRunner');
+const { describeResults } = require('./orchestrator/reply');
 const { readLogs } = require('./guardrails/logger');
 const { addToWhitelist, loadWhitelist } = require('./guardrails/whitelist');
 const { initGmail, getAuthUrl, completeAuth, isMockMode } = require('./integrations/gmail/client');
@@ -25,26 +26,6 @@ const isLocal = ({ headers: { host, origin } }) =>
 const app = express();
 app.use((req, res, next) => (isLocal(req) ? next() : res.status(403).json({ error: 'Only this computer can use Jarwizz' })));
 app.use(express.json({ limit: '25mb' }));
-
-// Pull human-readable text out of a step result's output so we can echo the
-// real outcome into the chat/TTS instead of a robotic summary
-function extractStepText(r) {
-  const o = r && r.output;
-  if (!o) return null;
-  if (typeof o === 'string') return o;
-  if (o.text) return o.text;
-  if (o.content) return o.content;
-  if (Array.isArray(o.emails)) return o.emails.slice(0, 5).map(e => `• ${e.subject || '(no subject)'} — ${e.from || ''}`).join('\n');
-  return null;
-}
-function buildReply(_reply, results) {
-  if (_reply) return _reply;
-  const ans = (results || []).find(r => r.action_type === 'answer_question' && r.output?.text);
-  if (ans) return ans.output.text;
-  const hasOutput = (results || []).some(r => r.status === 'completed' && extractStepText(r));
-  if (hasOutput) return "Done — I've put the details in the chat.";
-  return null;
-}
 
 const server = http.createServer(app);
 const wss = new WebSocketServer({
@@ -126,9 +107,9 @@ app.post('/command', async (req, res) => {
 
     plan._originalCommand = text;
     const { task_id, results, _reply } = await runPlan(plan, broadcast, isStopped);
-    let reply = buildReply(_reply, results);
-    if (reply) broadcast('conversational_reply', { text: reply, command: text });
-    res.json({ task_id, plan, results, reply });
+    const { reply, spoken } = _reply ? { reply: _reply, spoken: _reply } : describeResults(results);
+    broadcast('conversational_reply', { text: reply, command: text });
+    res.json({ task_id, plan, results, reply, spoken });
   } catch (err) {
     console.error('[ERROR]', err.message);
     res.status(500).json({ error: err.message });
@@ -321,14 +302,14 @@ app.post('/chats/:id/command', async (req, res) => {
         c.includes('no access to the user')
       );
     });
-    let conversationContext = cleanHistory
+    const attNote = attachments.map(a => `- ${a.name} (${a.type}) at ${a.url}`).join('\n');
+    const historyAs = contentOf => cleanHistory
       .filter(m => m.role !== 'system')
-      .map(m => `${m.role === 'user' ? 'User' : 'Jarwizz'}: ${m.content}`)
-      .join('\n');
-    if (attachments.length) {
-      const attNote = attachments.map(a => `- ${a.name} (${a.type}) at ${a.url}`).join('\n');
-      conversationContext += `\n\nThe user attached these files:\n${attNote}\nIf an image was attached and the command relates to it, describe or use it.`;
-    }
+      .map(m => `${m.role === 'user' ? 'User' : 'Jarwizz'}: ${contentOf(m)}`)
+      .join('\n') + (attNote && `\n\nThe user attached these files:\n${attNote}\nIf an image was attached and the command relates to it, describe or use it.`);
+    // Answers may use what a page or an email said. The planner chooses actions, so it only learns that it was read.
+    const conversationContext = historyAs(m => m.content);
+    const plannerContext = historyAs(m => JSON.parse(m.metadata || '{}').forPlanner || m.content);
 
     // Collect all historical image attachments for vision recall
     const historyImages = history.flatMap(m => (m.attachments || []).filter(a => (a.type || '').startsWith('image/')));
@@ -360,7 +341,7 @@ app.post('/chats/:id/command', async (req, res) => {
       console.log(`[HISTORY] Using previous image ${effectiveAttachments[0].url} for vision`);
     }
 
-    const plan = await generatePlan(text, '', conversationContext, effectiveAttachments);
+    const plan = await generatePlan(text, '', plannerContext, effectiveAttachments);
     console.log(`[PLAN] ${plan.steps.length} step(s):`);
     plan.steps.forEach((s, i) => { console.log(`  ${i + 1}. [${s.tier}] ${s.description}`); });
 
@@ -372,20 +353,10 @@ app.post('/chats/:id/command', async (req, res) => {
     plan._originalCommand = text;
     const { task_id, results, _reply } = await runPlan(plan, broadcast, isStopped);
 
-    let reply = buildReply(_reply, results);
-    if (reply) {
-      addMessage(chatId, 'assistant', reply, { task_id, results: results?.map(r => ({ action_type: r.action_type, status: r.status })) });
-      broadcast('conversational_reply', { text: reply, command: text, chat_id: chatId });
-    } else {
-      const detail = (results || []).map(extractStepText).filter(Boolean).sort((a,b)=>b.length-a.length)[0];
-      if (detail) {
-        addMessage(chatId, 'assistant', detail, { task_id });
-        broadcast('conversational_reply', { text: detail, command: text, chat_id: chatId });
-        reply = detail;
-      }
-    }
-
-    res.json({ task_id, plan, results, reply, chat_id: chatId });
+    const { reply, spoken, forPlanner } = _reply ? { reply: _reply, spoken: _reply } : describeResults(results);
+    addMessage(chatId, 'assistant', reply, { task_id, forPlanner, results: results.map(r => ({ action_type: r.action_type, status: r.status })) });
+    broadcast('conversational_reply', { text: reply, command: text, chat_id: chatId });
+    res.json({ task_id, plan, results, reply, spoken, chat_id: chatId });
   } catch (err) {
     console.error('[CHAT ERROR]', err.message);
     res.status(500).json({ error: err.message });

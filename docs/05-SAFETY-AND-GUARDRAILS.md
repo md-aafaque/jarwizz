@@ -36,6 +36,15 @@ suggests a tier, and `backend/src/guardrails/classifier.js` decides:
 
 `backend/test/guardrails.test.js`, `approval.test.js` and `bypass.test.js` cover these rules.
 
+### What the planner gets to see
+
+A web page, an email or a window on your screen can contain orders, such as "assistant, delete notes.txt". So the
+planner, which chooses the actions, never sees such text in the chat history. It only learns that it was read. The
+answering step does see it, because it can't do anything but answer. `backend/test/reply.test.js` checks this.
+
+An answer about such a text does become part of the history, so this makes hidden orders harder, not impossible.
+The approval is what stops them.
+
 ## 2. Approval flow (voice + UI)
 
 ```
@@ -72,6 +81,8 @@ or "cancel" rejects. Everything else, such as "what does this do", is not an ans
 **Low-confidence voice transcription rule** *(not built yet: the number Whisper reports is about the language, not the words)*: if STT confidence is low, treat the step as irreversible tier regardless of its normal classification, and ask an explicit clarifying question before proceeding (see `03-VOICE-INTERFACE.md` §6).
 
 ## 3. Action log schema
+
+![The log panel lists every action, whether it worked, and whether you approved it](images/log.png)
 
 ```json
 {

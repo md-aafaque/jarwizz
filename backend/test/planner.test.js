@@ -1,6 +1,8 @@
 /** Commands to plans: the fixed shortcuts, and what happens to good and bad model output. */
 const { test, before, after, beforeEach } = require('node:test');
 const assert = require('node:assert/strict');
+const { once } = require('node:events');
+const http = require('node:http');
 const { startBackend, stop, plan } = require('./helpers');
 const { chooseChannel } = require('../src/router/chooseChannel');
 const { generatePlan, parseJson } = require('../src/model/llamacppClient');
@@ -34,6 +36,28 @@ test('greetings and the clock are answered without the model', async () => {
   assert.match((await generatePlan('what time is it?'))._reply, /^It's \d/);
   assert.match((await generatePlan("what's the date today"))._reply, new RegExp(String(new Date().getFullYear())));
   assert.equal(model.requests.length, 0);
+});
+
+test('a request to the model does not go out on a connection that is just closing', async () => {
+  // Model servers close idle connections. This one does it at the worst moment: when the next request arrives.
+  const used = new WeakSet();
+  const server = http.createServer((req, res) => {
+    if (used.has(req.socket)) return req.socket.destroy();
+    used.add(req.socket);
+    req.resume().on('end', () => res.end(JSON.stringify({ choices: [{ message: { content: plan({ action_type: 'app_open', tier: 'reversible', description: 'Open it', payload: { target: 'notepad' } }) } }] })));
+  });
+  await once(server.listen(0, '127.0.0.1'), 'listening');
+  const url = process.env.LLAMACPP_URL;
+  process.env.LLAMACPP_URL = `http://127.0.0.1:${server.address().port}`;
+  try {
+    for (let i = 1; i <= 5; i++) { // Node may open a second connection before it uses one again
+      assert.equal((await generatePlan(`do thing ${i}`)).steps[0].action_type, 'app_open', `command ${i}`);
+    }
+  } finally {
+    process.env.LLAMACPP_URL = url;
+    server.closeAllConnections();
+    server.close();
+  }
 });
 
 test('Gmail commands use the Gmail API without the model', async () => {
