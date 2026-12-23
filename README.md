@@ -17,7 +17,7 @@ The model never decides what is safe. Code does: sending an email, deleting a fi
 ## How it works
 
 ```mermaid
-%%{init: {"flowchart": {"rankSpacing": 40, "subGraphTitleMargin": {"top": 6, "bottom": 22}}}}%%
+%%{init: {"layout": "dagre", "look": "classic", "flowchart": {"wrappingWidth": 260, "rankSpacing": 40, "subGraphTitleMargin": {"top": 6, "bottom": 22}}}}%%
 flowchart TB
   you(["You"])
   voice["voice-service (Python)<br/>faster-whisper, Piper"]
