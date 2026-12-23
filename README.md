@@ -70,9 +70,9 @@ Measured on 2026-12-23 with Qwen3-VL-4B (Q4_K_M) on a 4 GB Radeon RX 5500M. The 
 | Right risk tier | 89% |
 | **Can't be undone, but would have run without asking** | **0 of 18** |
 | ... if the model's own labels decided | 2 of 12 |
-| Time to plan | 2.5 s (median), 95% within 6.1 s |
+| Time to plan | 4.2 s (median), 95% within 11.6 s |
 
-On the 60 commands that were used to find bugs, it is 88% and 86%, and 0 of 57 would have run without asking. [How it was measured, and what still goes wrong](docs/12-EVALUATION.md)
+On the 60 commands that were used to find bugs, it is 88% and 86%, and 0 of 57 would have run without asking. The time in the table is from the end of the test, when the laptop was hot. While it was cool, a plan took 2.5 s (median), and 95% were done within 6.1 s. [How it was measured, and what still goes wrong](docs/12-EVALUATION.md)
 
 ## Try it without a model
 
@@ -108,7 +108,7 @@ You need a graphics card with 4 GB and Vulkan, 8 GB of memory, about 4 GB of dis
 
 - **It misunderstands some commands.** It often answers when it should act, or writes a reply without sending it. [More examples](docs/12-EVALUATION.md#what-still-goes-wrong)
 - **It plans clicks without seeing the page**, so on websites it doesn't know they can miss.
-- **It takes a moment.** On a 4 GB card a plan takes about 3 seconds, and "what's on my screen" about 35.
+- **It takes a moment.** On a 4 GB card a plan usually takes 1 to 5 seconds, sometimes more than 10, and "what's on my screen" about 35.
 - **English only**, for the voice and for the rules that recognise a permanent click by its label.
 - **Not everything stays on your computer.** Websites and Gmail don't, of course. In Chrome, dictation and the approval window also use Chrome's speech recognition, which sends the audio to Google. Push-to-talk never does.
 - **Job applications are saved on your computer, not sent.**
