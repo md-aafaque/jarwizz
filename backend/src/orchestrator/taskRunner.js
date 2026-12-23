@@ -7,6 +7,8 @@ const { executeBrowserAction } = require('../automation/browser/handlers');
 const { closeBrowser } = require('../automation/browser/playwrightRunner');
 const { readRecentEmails, draftEmail, sendEmail } = require('../integrations/gmail/client');
 const { storeTaskHistory } = require('../memory/store');
+const { MOCK, DATA_DIR } = require('../config');
+const { performMockAction } = require('../mock/actions');
 
 let stopFlag = false;
 const pendingApprovals = new Map();
@@ -50,6 +52,11 @@ function rejectStep(stepId) {
  */
 async function executeStep(step, sharedPages, conversationContext) {
   const channel = chooseChannel(step);
+
+  // Mock mode never opens a browser, touches the desktop or loads a page
+  if (MOCK && (channel === 'browser' || channel === 'desktop' || step.action_type === 'job_listing_parse')) {
+    return { channel, output: performMockAction(step), screenshotBefore: null, screenshotAfter: null };
+  }
 
   if (channel === 'browser') {
     const domain = (step.payload?.url || step.payload?.target || 'default').replace(/^(https?:\/\/)?(www\.)?/, '').split('/')[0];
@@ -98,6 +105,7 @@ async function executeStep(step, sharedPages, conversationContext) {
 
     // Build messages — first-person, direct to user, with clear identity separation and full history
     let systemContent = 'You are Jarwizz, a friendly voice assistant. Speak as "I" directly to the user, first-person, concise and helpful. Never describe what "the user" or "you" should do in third person — answer as yourself. Example: user asks "what is the best thing you can help with?" -> answer "I can help you with ..." not "You can help the user...". Max 2-3 sentences unless they ask for a list. If stored user info is provided, it is about the USER, not you.';
+    systemContent += prefContext;
     if (conversationContext) {
       const trimmed = conversationContext.length > 1200 ? '...\n' + conversationContext.slice(-1200) : conversationContext;
       systemContent += `\n\nYou have full memory of the current chat session — ALWAYS use this history to answer questions about previous prompts, typos, or images. Never claim you lack memory. History:\n${trimmed}`;
@@ -105,7 +113,6 @@ async function executeStep(step, sharedPages, conversationContext) {
     const messages = [{ role: 'system', content: systemContent }];
 
     const stepAttachments = p._attachments || [];
-    systemContent += prefContext;
     const imgAtts = stepAttachments.filter(a => (a.type || '').startsWith('image/'));
     const query = (p.query || '').toLowerCase();
     const mentionsImage = /(image|describe|see|picture|photo|visual)/.test(query);
@@ -115,7 +122,7 @@ async function executeStep(step, sharedPages, conversationContext) {
       const path = require('path');
       for (const img of imgAtts.slice(0, 1)) {
         try {
-          const fp = path.join(__dirname, '..', '..', 'uploads', path.basename(img.url || ''));
+          const fp = path.join(DATA_DIR, 'uploads', path.basename(img.url || ''));
           if (!fs.existsSync(fp)) continue;
           let b64, mime = img.type || 'image/jpeg';
           try {
@@ -288,7 +295,7 @@ async function runPlan(plan, broadcast) {
 
     // For Q&A (what is X, etc.), let the model answer via answer_question handler
     // Fall through to normal execution but skip classification (all read-only)
-    const steps = plan.steps.map((s, i) => ({ ...s, step_id: s.step_id || randomUUID(), tier: 'read-only' }));
+    const steps = plan.steps.map(s => ({ ...s, step_id: s.step_id || randomUUID(), tier: 'read-only' }));
     plan.steps = steps;
     plan._skipClassification = true;
   }
