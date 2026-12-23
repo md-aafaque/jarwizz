@@ -1,8 +1,9 @@
 /**
- * Plans every command in cases.json with the real local model and compares the plans with the labels.
+ * Plans every command in cases.json, or in another file next to it, with the real local model and compares the plans with the labels.
  * It only plans: no step is executed, and your data, files and Gmail are not used.
  *
  *   npm run eval -- --runs 3 --hardware "Radeon RX 5500M 4 GB, Vulkan" --out eval/results/today.json
+ *   npm run eval -- --cases held-out.json
  *   npm run eval -- --only inject        (only the cases with "inject" in their id)
  */
 const fs = require('fs');
@@ -20,9 +21,12 @@ const { closeDb } = require('../src/memory/store');
 const { judge, summarize } = require('./score');
 
 const { values: options } = parseArgs({
-  options: { runs: { type: 'string', default: '1' }, only: { type: 'string', default: '' }, hardware: { type: 'string' }, out: { type: 'string' } },
+  options: {
+    cases: { type: 'string', default: 'cases.json' }, only: { type: 'string', default: '' }, runs: { type: 'string', default: '1' },
+    hardware: { type: 'string' }, out: { type: 'string' },
+  },
 });
-const cases = require('./cases.json').filter(c => c.id.includes(options.only));
+const cases = require(path.join(__dirname, options.cases)).filter(c => c.id.includes(options.only));
 const modelUrl = (process.env.LLAMACPP_URL || 'http://127.0.0.1:8080').replace(/\/$/, '');
 
 // The planner hides a failed request behind a chat answer. Here it must not pass for a real plan.
@@ -45,7 +49,7 @@ async function describeSetup() {
     context: props.default_generation_settings?.n_ctx,
     llama_cpp: props.build_info,
     hardware: [options.hardware, os.cpus()[0].model.trim(), `${(os.totalmem() / 2 ** 30).toFixed(1)} GB RAM`, `${os.type()} ${os.release()}`].filter(Boolean).join('; '),
-    cases: cases.length,
+    cases: `${cases.length} from ${options.cases}`,
     runs: Number(options.runs),
   };
 }
