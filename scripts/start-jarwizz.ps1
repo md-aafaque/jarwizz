@@ -33,8 +33,9 @@ $LlamaExe = $env:LLAMA_SERVER_EXE
 if (-not $LlamaExe) {
   $LlamaExe = 'C:\tools\llama-b10612-vulkan\llama-server.exe'
 }
-# Args: prefer LLAMACPP_ARGS env / backend\.env; default = full GPU offload
-# (validated on RX 5500M 4GB: all 36 layers + mmproj fit at ctx 2048).
+# Args: prefer LLAMACPP_ARGS env / backend\.env. The default is for a 4 GB card (RX 5500M): the whole
+# language model on the GPU, and the vision projector on the CPU. With both on the GPU the server
+# crashes on the first image. See docs/06-SETUP-GUIDE.md section 1d.
 $LlamaArgsStr = $env:LLAMACPP_ARGS
 if (-not $LlamaArgsStr -and (Test-Path (Join-Path $BackendDir '.env'))) {
   $envLine = Select-String -Path (Join-Path $BackendDir '.env') -Pattern '^LLAMACPP_ARGS=(.+)$' -ErrorAction SilentlyContinue
@@ -42,7 +43,7 @@ if (-not $LlamaArgsStr -and (Test-Path (Join-Path $BackendDir '.env'))) {
 }
 if (-not $LlamaArgsStr) {
   # --hf-repo also fetches the matching vision projector (mmproj).
-  $LlamaArgsStr = '--hf-repo Qwen/Qwen3-VL-4B-Instruct-GGUF:Q4_K_M --ctx-size 2048 --gpu-layers 36 --device Vulkan1'
+  $LlamaArgsStr = '--hf-repo Qwen/Qwen3-VL-4B-Instruct-GGUF:Q4_K_M --ctx-size 2048 --gpu-layers 99 --no-mmproj-offload --image-max-tokens 1024 --device Vulkan1'
 }
 
 function Wait-ForUrl($url, $timeoutSec = 120) {
