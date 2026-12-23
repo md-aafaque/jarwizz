@@ -12,7 +12,10 @@ let context = null;
 async function getBrowser() {
   if (MOCK) throw new Error('the browser is disabled in mock mode');
   if (!browser) {
-    browser = await chromium.launch({ headless: false });
+    browser = await chromium.launch({ headless: false }).catch(err => {
+      if (!/Executable doesn't exist/.test(err.message)) throw err;
+      throw new Error('The browser for automation is not installed. Run "npx playwright install chromium" in the backend folder.');
+    });
   }
   return browser;
 }
