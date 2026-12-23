@@ -6,6 +6,7 @@ Includes: stop phrase listener, 6 listening states, low-confidence handling.
 import sys
 import os
 import json
+import re
 import time
 import queue
 import threading
@@ -44,8 +45,8 @@ sys.path.insert(0, STT_DIR)
 sys.path.insert(0, TTS_DIR)
 
 # ── Config ──
-BACKEND_URL = os.environ.get("BACKEND_URL", "http://localhost:4000")
-BACKEND_WS = os.environ.get("BACKEND_WS", "ws://localhost:4000/ws")
+BACKEND_URL = os.environ.get("BACKEND_URL", "http://127.0.0.1:4000")
+BACKEND_WS = os.environ.get("BACKEND_WS", "ws://127.0.0.1:4000/ws")
 SAMPLE_RATE = 16000
 
 # Live speaking rate (Piper length_scale). Lower = faster. Adjustable at runtime
@@ -372,8 +373,22 @@ def reject_step(step_id):
 
 # ── Voice approval (yes / no) while a plan is paused for confirmation ──
 
-YES_WORDS = {"yes", "yeah", "yep", "yup", "sure", "confirm", "approved", "approve", "go", "ahead", "ok", "okay", "do", "continue"}
-NO_WORDS = {"no", "nope", "nah", "reject", "rejected", "cancel", "stop", "deny", "don't", "dont"}
+# The dashboard answers approvals with the same rules: frontend/src/spokenAnswer.js.
+# Both are tested against tests/spoken_answers.json.
+YES_WORDS = {"yes", "yeah", "yep", "yup", "sure", "confirm", "confirmed", "approve", "approved"}
+NO_WORDS = {"no", "nope", "nah", "not", "never", "don't", "dont", "reject", "rejected", "deny", "cancel", "stop"}
+# May come with a yes ("okay, go ahead and send it") but prove nothing alone
+FILLER_WORDS = {"ok", "okay", "please", "go", "ahead", "do", "it", "that", "this", "and", "i", "continue", "proceed", "send", "submit", "delete", "open"}
+
+
+def spoken_answer(text):
+    """True for a clear yes, False for any no, None when it could be something else."""
+    words = re.findall(r"[a-z']+", text.lower().replace("’", "'"))
+    if NO_WORDS.intersection(words):
+        return False
+    agrees = YES_WORDS.intersection(words) or re.search(r"\b(go ahead|do it)\b", " ".join(words))
+    return True if agrees and YES_WORDS.union(FILLER_WORDS).issuperset(words) else None
+
 
 _approval_lock = threading.Lock()
 _tts_finished = threading.Event()  # set when the approval prompt finished playing
@@ -406,16 +421,13 @@ def listen_for_approval(step_id, max_attempts=4):
             if not lower:
                 continue
 
-            words = set(lower.replace(",", "").replace(".", "").split())
-            said_yes = bool(words & YES_WORDS) and not (words & NO_WORDS)
-            said_no = bool(words & NO_WORDS)
-
-            if said_yes:
+            answer = spoken_answer(text)
+            if answer is True:
                 print("  [APPROVAL] -> approved")
                 speak("Approved.")
                 approve_step(step_id)
                 return
-            if said_no:
+            if answer is False:
                 print("  [APPROVAL] -> rejected")
                 speak("Rejected.")
                 reject_step(step_id)
@@ -465,7 +477,9 @@ def ws_listener():
 
                 if event == "pending_approval":
                     set_state(STATE_AWAITING_APPROVAL)
-                    desc = data.get("description", "an action")
+                    # What the backend is about to do, not how the model describes it
+                    summary = data.get("summary") or data.get("description") or "do something"
+                    desc = summary[:1].lower() + summary[1:]
                     step_id = data.get("step_id", "")
                     _tts_finished.clear()
                     speak(f"I need your approval to {desc}. Say yes to proceed, or no to cancel.")

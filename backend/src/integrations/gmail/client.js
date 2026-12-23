@@ -1,5 +1,6 @@
 const fs = require('fs');
 const path = require('path');
+const { randomUUID } = require('crypto');
 const { google } = require('googleapis');
 const { MOCK } = require('../../config');
 
@@ -71,7 +72,7 @@ const MOCK_EMAILS = [
   { id: 'mock-3', from: 'hr@company.com', subject: 'Holiday Schedule', snippet: 'Please review the updated holiday schedule for 2026.' },
 ];
 
-const mockDrafts = [];
+const drafts = []; // written since the backend started, newest last; mock and real
 
 // ── Public API ──
 
@@ -98,38 +99,37 @@ async function readRecentEmails(count = 3) {
   return emails;
 }
 
-async function draftEmail(to, subject, body) {
-  if (mockMode) {
-    const draftId = `mock-draft-${Date.now()}`;
-    mockDrafts.push({ id: draftId, to, subject, body });
-    return { id: draftId, to, subject, body, mode: 'mock' };
-  }
+// A line break in the address or subject could add headers, such as a hidden recipient
+const oneLine = text => String(text || '').replace(/[\r\n]+/g, ' ').trim();
 
-  const email = [`To: ${to}`, `Subject: ${subject}`, 'Content-Type: text/plain; charset=utf-8', '', body].join('\r\n');
-  const encoded = Buffer.from(email).toString('base64').replace(/\+/g, '-').replace(/\//g, '_');
-  const res = await gmail.users.drafts.create({
-    userId: 'me',
-    requestBody: { message: { raw: encoded } },
-  });
-  return { id: res.data.id, to, subject, body, mode: 'real' };
+async function draftEmail(to, subject, body = '') {
+  const draft = { to: oneLine(to), subject: oneLine(subject), body, mode: mockMode ? 'mock' : 'real' };
+  if (mockMode) {
+    draft.id = `mock-draft-${randomUUID()}`;
+  } else {
+    const email = [`To: ${draft.to}`, `Subject: ${draft.subject}`, 'Content-Type: text/plain; charset=utf-8', '', body].join('\r\n');
+    const encoded = Buffer.from(email).toString('base64').replace(/\+/g, '-').replace(/\//g, '_');
+    const res = await gmail.users.drafts.create({
+      userId: 'me',
+      requestBody: { message: { raw: encoded } },
+    });
+    draft.id = res.data.id;
+  }
+  drafts.push(draft);
+  return draft;
 }
 
-async function sendEmail(draftId) {
-  if (mockMode) {
-    // If no draft_id, use the most recent draft
-    if (!draftId && mockDrafts.length > 0) {
-      draftId = mockDrafts[mockDrafts.length - 1].id;
-    }
-    const idx = mockDrafts.findIndex(d => d.id === draftId);
-    if (idx === -1) throw new Error(`Draft ${draftId} not found`);
-    const draft = mockDrafts.splice(idx, 1)[0];
-    return { id: draftId, sent: true, mode: 'mock', to: draft.to, subject: draft.subject };
-  }
+/** A draft by id, or the newest one for "latest" */
+const findDraft = id => (id === 'latest' ? drafts.at(-1) : drafts.find(draft => draft.id === id));
 
-  await gmail.users.drafts.send({ userId: 'me', requestBody: { id: draftId } });
-  return { id: draftId, sent: true, mode: 'real' };
+async function sendEmail(draftId) {
+  const draft = findDraft(draftId);
+  if (!draft) throw new Error(`Draft ${draftId} not found`);
+  if (!mockMode) await gmail.users.drafts.send({ userId: 'me', requestBody: { id: draftId } });
+  drafts.splice(drafts.indexOf(draft), 1);
+  return { id: draftId, sent: true, mode: draft.mode, to: draft.to, subject: draft.subject };
 }
 
 function isMockMode() { return mockMode; }
 
-module.exports = { initGmail, getAuthUrl, completeAuth, readRecentEmails, draftEmail, sendEmail, isMockMode };
+module.exports = { initGmail, getAuthUrl, completeAuth, readRecentEmails, draftEmail, findDraft, sendEmail, isMockMode };

@@ -9,10 +9,13 @@
  *   linux — XDG desktop portal for capture, ydotool (uinput) for input,
  *           gio/gtk-launch/xdg-open for launching apps. See docs/06-SETUP-GUIDE.md §9.
  */
-const { execSync, execFileSync, spawn } = require('child_process');
+const { execFile, execFileSync, execSync, spawn } = require('child_process');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
+const { promisify } = require('util');
+const { NeedsApproval } = require('../../guardrails/classifier');
+const { deletablePath, resolveSafePath } = require('../../guardrails/paths');
 
 const IS_WIN = process.platform === 'win32';
 const PORTAL_SCRIPT = path.join(__dirname, 'portal_screenshot.py');
@@ -128,7 +131,7 @@ const LINUX_APP_ALIASES = {
 
 function commandExists(cmd) {
   try {
-    execFileSync('/bin/sh', ['-c', `command -v ${JSON.stringify(cmd)}`], { stdio: 'ignore' });
+    execFileSync('/bin/sh', ['-c', 'command -v "$1"', 'sh', cmd], { stdio: 'ignore' });
     return true;
   } catch { return false; }
 }
@@ -204,12 +207,18 @@ async function openApp(target) {
   if (!name) throw new Error('app_open: no target');
   let result;
   if (IS_WIN) {
-    spawn('cmd.exe', ['/c', 'start', '', name], { detached: true, stdio: 'ignore', shell: false }).unref();
+    try {
+      // The name travels in an environment variable, so no shell ever reads it as a command
+      await promisify(execFile)('powershell', ['-NoProfile', '-NonInteractive', '-Command', 'Start-Process -FilePath $env:JARWIZZ_OPEN'],
+        { env: { ...process.env, JARWIZZ_OPEN: name }, windowsHide: true });
+    } catch {
+      throw new Error(`Could not find an app called "${name}"`);
+    }
     result = { opened: name };
   } else {
     result = openAppLinux(name);
   }
-  await new Promise(r => setTimeout(r, 1500));
+  await new Promise(r => setTimeout(r, 1000));
   return result;
 }
 
@@ -273,16 +282,18 @@ const KEY_TOKENS = {
   SPACE: 57,
 };
 
-/** Type text into the focused window. Supports {ENTER}, {TAB}, … tokens. */
+/** Text for SendKeys that types every character as it is: without this, "~" presses Enter and "^" holds Ctrl */
+const sendKeysText = text => text.replace(/[+^%~(){}[\]]/g, '{$&}').replace(/\r?\n/g, '{ENTER}');
+
+/** Type text into the focused window. On Linux, tokens such as {ENTER} and {TAB} press that key. */
 async function desktopType(text) {
   const raw = String(text || '');
   if (IS_WIN) {
-    const escaped = raw
-      .replace(/'/g, "''")
-      .replace(/\{|\}/g, m => ({ '{': '{{}', '}': '{}}' }[m]));
+    // Base64 keeps quotes in the text from ending the PowerShell string, and accents intact
+    const keys = Buffer.from(sendKeysText(raw)).toString('base64');
     const script = `
 Add-Type -AssemblyName System.Windows.Forms
-[System.Windows.Forms.SendKeys]::SendWait('${escaped}')
+[System.Windows.Forms.SendKeys]::SendWait([Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('${keys}')))
 "typed"
 `;
     execSync('powershell -NoProfile -NonInteractive -Command -', { input: script, encoding: 'utf8' });
@@ -305,59 +316,27 @@ Add-Type -AssemblyName System.Windows.Forms
 
 // ── Files ───────────────────────────────────────────────────────────────────
 
-/** Create a file with content (reversible tier). */
-async function createFile(filePath, content = '') {
+/** Create a file. Replacing one that exists needs approval, also if it appeared after the plan was checked. */
+async function createFile(filePath, content = '', approved = false) {
   const resolved = resolveSafePath(filePath);
   fs.mkdirSync(path.dirname(resolved), { recursive: true });
-  fs.writeFileSync(resolved, content, 'utf8');
+  try {
+    fs.writeFileSync(resolved, content, { flag: approved ? 'w' : 'wx' });
+  } catch (err) {
+    if (err.code === 'EEXIST') throw new NeedsApproval(`Replace ${resolved}`, 'it replaces a file that already exists');
+    throw err;
+  }
   return { created: resolved };
 }
 
 /** Delete a file/folder (ALWAYS irreversible tier — enforced by classifier). */
 async function deleteFile(filePath) {
-  const resolved = resolveSafePath(filePath);
+  const resolved = deletablePath(filePath);
   if (!fs.existsSync(resolved)) throw new Error(`not found: ${resolved}`);
   const stat = fs.statSync(resolved);
   if (stat.isDirectory()) fs.rmSync(resolved, { recursive: true, force: true });
   else fs.rmSync(resolved, { force: true });
   return { deleted: resolved };
-}
-
-/**
- * Sandboxed path resolution — the model sometimes hallucinates user dirs
- * (e.g. C:\Users\Alice\... from memory prefs, or /home/alice/... now that the
- * same memories are being read on Linux). Re-anchor any path that references a
- * different user's home to THIS machine's real homedir, preserving
- * Desktop/Documents subfolders and the filename.
- */
-function resolveSafePath(filePath) {
-  const realHome = os.homedir();
-  const realUser = path.basename(realHome).toLowerCase();
-  let p = String(filePath || '').trim();
-  if (p.startsWith('~')) return path.join(realHome, p.slice(1));
-
-  // Windows-style profile roots survive in stored memories even on Linux, so
-  // check for them before path.resolve() mangles the backslashes.
-  const win = p.match(/^[A-Za-z]:[\\/]Users[\\/]([^\\/]+)[\\/](.*)$/i);
-  if (win) {
-    const tail = win[2].replace(/\\/g, path.sep) || path.basename(p);
-    if (win[1].toLowerCase() !== realUser) {
-      const anchored = path.join(realHome, tail);
-      console.log(`[DESKTOP] Path re-anchored: ${p} -> ${anchored}`);
-      return anchored;
-    }
-    return path.join(realHome, tail);
-  }
-
-  const abs = path.resolve(p);
-  const nix = abs.match(/^\/(?:home|Users)\/([^/]+)\/(.*)$/);
-  if (nix && nix[1].toLowerCase() !== realUser) {
-    const tail = nix[2] || path.basename(abs);
-    const anchored = path.join(realHome, tail);
-    console.log(`[DESKTOP] Path re-anchored: ${abs} -> ${anchored}`);
-    return anchored;
-  }
-  return abs;
 }
 
 const actions = { takeScreenshot, readScreen, openApp, desktopClick, desktopType, createFile, deleteFile };
@@ -369,4 +348,4 @@ if (require('../../config').MOCK) {
   }
 }
 
-module.exports = { ...actions, resolveSafePath };
+module.exports = { ...actions, sendKeysText };

@@ -20,7 +20,7 @@ function logAction(entry) {
     tier: entry.tier || 'irreversible',
     description: entry.description || '',
     channel: entry.channel || 'dry_run',
-    input_payload: entry.input_payload || {},
+    input_payload: entry.payload || {},
     screenshot_before: entry.screenshot_before || null,
     screenshot_after: entry.screenshot_after || null,
     approval_status: entry.approval_status || 'auto',

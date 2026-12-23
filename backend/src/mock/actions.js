@@ -1,7 +1,13 @@
 /** What browser, desktop and job-page steps return in mock mode. Nothing here touches the machine. */
+const { NeedsApproval } = require('../guardrails/classifier');
+
 const OUTPUTS = {
   browser_open: p => ({ url: p.url, title: 'Mock page' }),
-  browser_click: p => ({ clicked: p.selector, url: p.url }),
+  browser_click: (p, approved) => {
+    // One button whose selector does not say what it does, like many on real pages
+    if (p.selector === '#b3' && !approved) throw new NeedsApproval('Click "Delete this repository" on the mock page', 'it may be permanent ("delete")');
+    return { clicked: p.selector, url: p.url };
+  },
   browser_type: p => ({ filled: p.text, selector: p.selector }),
   browser_scroll: p => ({ scrolled: p.direction || 'down', scrollY: 400 }),
   browser_read: p => ({ text: 'Text of the mock page.', url: p.url, title: 'Mock page' }),
@@ -21,9 +27,10 @@ const OUTPUTS = {
 
 const performed = []; // every faked action in order, so tests can prove what did or didn't run
 
-function performMockAction(step) {
+function performMockAction(step, approved) {
+  const output = (OUTPUTS[step.action_type] || (() => ({ simulated: true })))(step.payload || {}, approved);
   performed.push({ action_type: step.action_type, payload: step.payload });
-  return (OUTPUTS[step.action_type] || (() => ({ simulated: true })))(step.payload || {});
+  return output;
 }
 
 module.exports = { performMockAction, performed };

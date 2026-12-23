@@ -21,46 +21,31 @@ function loadWhitelist() {
   return DEFAULT_WHITELIST;
 }
 
-function saveWhitelist(list) {
-  fs.writeFileSync(WHITELIST_FILE, JSON.stringify(list, null, 2));
+/** The parsed URL of a web address, with or without "https://" in front. Null for anything else. */
+function webAddress(text) {
+  const address = String(text).trim();
+  const full = /^[a-z][a-z\d+.-]*:\/\//i.test(address) ? address : `https://${address}`;
+  const url = URL.canParse(full) ? new URL(full) : null;
+  return url && /^https?:$/.test(url.protocol) ? url : null;
 }
 
-function extractDomain(urlOrDomain) {
-  try {
-    if (urlOrDomain.startsWith('http')) {
-      return new URL(urlOrDomain).hostname;
-    }
-  } catch {}
-  return urlOrDomain.replace(/^(www\.)?/, '');
+const hostOf = url => webAddress(url)?.hostname || null;
+
+/** True if the address is on the domain or one of its subdomains */
+function isOnDomain(url, domain) {
+  const host = hostOf(url);
+  return host !== null && (host === domain || host.endsWith(`.${domain}`));
 }
 
-function isWhitelisted(urlOrDomain) {
-  const domain = extractDomain(urlOrDomain);
-  const list = loadWhitelist();
-  return list.some(d => domain === d || domain.endsWith('.' + d));
-}
+const isWhitelisted = url => loadWhitelist().some(domain => isOnDomain(url, domain));
 
 function addToWhitelist(urlOrDomain) {
-  const domain = extractDomain(urlOrDomain);
+  const domain = hostOf(urlOrDomain)?.replace(/^www\./, '');
+  // A bare ending such as "com" would let in every site that uses it
+  if (!domain || !(domain.includes('.') || domain === 'localhost')) throw new Error(`Not a domain: ${urlOrDomain}`);
   const list = loadWhitelist();
-  if (!list.includes(domain)) {
-    list.push(domain);
-    saveWhitelist(list);
-  }
+  if (!list.includes(domain)) fs.writeFileSync(WHITELIST_FILE, JSON.stringify([...list, domain], null, 2));
+  return domain;
 }
 
-/**
- * If the domain is NOT whitelisted, force tier to 'irreversible' (triggers approval gate).
- * Returns the (possibly modified) step.
- */
-function enforceDomainWhitelist(step) {
-  const urlOrDomain = step.payload?.url || step.payload?.target || '';
-  if (!urlOrDomain) return step;
-
-  if (!isWhitelisted(urlOrDomain)) {
-    return { ...step, tier: 'irreversible', whitelist_override: true };
-  }
-  return step;
-}
-
-module.exports = { isWhitelisted, addToWhitelist, enforceDomainWhitelist, loadWhitelist, DEFAULT_WHITELIST };
+module.exports = { webAddress, hostOf, isOnDomain, isWhitelisted, addToWhitelist, loadWhitelist };

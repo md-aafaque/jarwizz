@@ -1,0 +1,22 @@
+[
+  ["Yes.", true],
+  ["yes please", true],
+  ["Yeah, go ahead", true],
+  ["go ahead", true],
+  ["Okay, do it.", true],
+  ["Yes, send it!", true],
+  ["I approve", true],
+  ["No.", false],
+  ["no, don't do it", false],
+  ["don’t do it", false],
+  ["do not send that", false],
+  ["yes... no, stop", false],
+  ["cancel", false],
+  ["what does this do", null],
+  ["what happens if I say yes", null],
+  ["okay", null],
+  ["go", null],
+  ["is it safe to continue", null],
+  ["the weather is nice", null],
+  ["", null]
+]

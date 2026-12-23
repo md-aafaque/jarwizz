@@ -1,5 +1,4 @@
 const express = require('express');
-const cors = require('cors');
 const http = require('http');
 const path = require('path');
 const fs = require('fs');
@@ -8,14 +7,23 @@ const { WebSocketServer } = require('ws');
 const { MOCK, TEMP_DIR, DATA_DIR } = require('./config'); // also loads .env, so it comes before the modules below
 
 const { generatePlan } = require('./model/llamacppClient');
-const { requestStop, runPlan, approveStep, rejectStep, cancelPendingApprovals, shutdown } = require('./orchestrator/taskRunner');
+const { requestStop, stopSignal, runPlan, approveStep, rejectStep, shutdown } = require('./orchestrator/taskRunner');
 const { readLogs } = require('./guardrails/logger');
 const { addToWhitelist, loadWhitelist } = require('./guardrails/whitelist');
 const { initGmail, getAuthUrl, completeAuth, isMockMode } = require('./integrations/gmail/client');
 const { setPreference, getPreference, getAllPreferences, deletePreference, getRecentTasks, closeDb, listChats, createChat, getChat, renameChat, deleteChat, addMessage, getRecentMessages, getJobProfile, setJobProfile, listApplications } = require('./memory/store');
 
+/**
+ * Only pages and programs on this computer may use the backend. Otherwise any website open in your
+ * browser could send commands, or approve them. Browsers name the asking site in the Origin header,
+ * and a site that points its own domain at 127.0.0.1 is given away by the Host header.
+ */
+const LOCAL_HOST = /^(?:localhost|127\.0\.0\.1)(?::\d+)?$/i;
+const isLocal = ({ headers: { host, origin } }) =>
+  LOCAL_HOST.test(host) && (origin === undefined || (origin.startsWith('http://') && LOCAL_HOST.test(origin.slice(7))));
+
 const app = express();
-app.use(cors());
+app.use((req, res, next) => (isLocal(req) ? next() : res.status(403).json({ error: 'Only this computer can use Jarwizz' })));
 app.use(express.json({ limit: '25mb' }));
 
 // Pull human-readable text out of a step result's output so we can echo the
@@ -39,7 +47,12 @@ function buildReply(_reply, results) {
 }
 
 const server = http.createServer(app);
-const wss = new WebSocketServer({ server, path: '/ws' });
+const wss = new WebSocketServer({
+  server,
+  path: '/ws',
+  // The packaged orb window is a local file, so its origin is file://
+  verifyClient: ({ req }) => isLocal(req) || (req.headers.origin === 'file://' && LOCAL_HOST.test(req.headers.host)),
+});
 
 // Track connected WebSocket clients
 const clients = new Set();
@@ -106,13 +119,13 @@ app.post('/command', async (req, res) => {
   try {
     console.log(`[COMMAND] "${text}"`);
     broadcast('user_message', { chat_id: null, content: text, attachments: [] });
+    const isStopped = stopSignal();
     const plan = await generatePlan(text);
     console.log(`[PLAN] ${plan.steps.length} step(s):`);
     plan.steps.forEach((s, i) => { console.log(`  ${i + 1}. [${s.tier}] ${s.description}`); });
 
-    broadcast('plan_created', { plan });
     plan._originalCommand = text;
-    const { task_id, results, _reply } = await runPlan(plan, broadcast);
+    const { task_id, results, _reply } = await runPlan(plan, broadcast, isStopped);
     let reply = buildReply(_reply, results);
     if (reply) broadcast('conversational_reply', { text: reply, command: text });
     res.json({ task_id, plan, results, reply });
@@ -124,7 +137,6 @@ app.post('/command', async (req, res) => {
 
 app.post('/stop', (req, res) => {
   requestStop();
-  cancelPendingApprovals();
   lastPendingApproval = null;
   processingChats.clear();
   console.log('[STOP] Kill switch triggered');
@@ -229,8 +241,11 @@ app.get('/memory/history', (req, res) => {
 app.post('/whitelist', (req, res) => {
   const { domain } = req.body;
   if (!domain) return res.status(400).json({ error: 'Missing domain' });
-  addToWhitelist(domain);
-  res.json({ status: 'added', domain });
+  try {
+    res.json({ status: 'added', domain: addToWhitelist(domain) });
+  } catch (err) {
+    res.status(400).json({ error: err.message });
+  }
 });
 
 // ── Chats ──
@@ -280,6 +295,7 @@ app.post('/chats/:id/command', async (req, res) => {
     return res.status(409).json({ error: 'Another command is already running in this chat. Please wait or press Stop.' });
   }
   processingChats.add(chatId);
+  const isStopped = stopSignal();
 
   const attachments = Array.isArray(req.body.attachments) ? req.body.attachments : [];
   addMessage(chatId, 'user', text, attachments.length ? { attachments } : null);
@@ -363,10 +379,8 @@ app.post('/chats/:id/command', async (req, res) => {
     plan._needsVerify = classification.needsVerify;
     plan._tier = classification.tier;
 
-    broadcast('plan_created', { plan, chat_id: chatId });
-
     plan._originalCommand = text;
-    const { task_id, results, _reply } = await runPlan(plan, broadcast);
+    const { task_id, results, _reply } = await runPlan(plan, broadcast, isStopped);
 
     let reply = buildReply(_reply, results);
     if (reply) {
@@ -396,7 +410,7 @@ app.use('/screenshots', express.static(path.join(DATA_DIR, 'screenshots')));
 
 let mockModel = null;
 
-/** Start listening (port 0 picks a free one). Resolves with the port and, in mock mode, the fake model. */
+/** Start listening (port 0 picks a free one). Resolves with the address and, in mock mode, the fake model. */
 async function start(port = process.env.PORT || 4000) {
   if (MOCK) {
     mockModel = await require('./mock/model').startMockModel();
@@ -405,9 +419,9 @@ async function start(port = process.env.PORT || 4000) {
   await initGmail();
   await new Promise((resolve, reject) => {
     server.once('error', reject);
-    server.listen(port, resolve);
+    server.listen(port, '127.0.0.1', resolve);
   });
-  return { port: server.address().port, mockModel };
+  return { ...server.address(), mockModel };
 }
 
 async function stop() {
