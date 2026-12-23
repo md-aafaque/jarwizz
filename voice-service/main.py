@@ -14,6 +14,7 @@ import argparse
 import traceback
 import urllib.request
 import urllib.error
+from contextlib import contextmanager
 
 import numpy as np
 import sounddevice as sd
@@ -150,9 +151,25 @@ state_listeners.append(_broadcast_state)
 
 # ── TTS via Piper ──
 
-def speak(text, speed=None):
-    """Speak text using Piper TTS. `speed` overrides the global length_scale."""
-    set_state(STATE_RESPONSE)
+_speech = threading.Lock()  # one sentence at a time
+_turn = threading.Lock()  # either Jarwizz talks or a command is recorded
+_talking = threading.Event()  # what the microphone hears now is Jarwizz
+
+
+@contextmanager
+def my_turn():
+    with _turn:
+        set_state(STATE_RESPONSE)
+        _talking.set()
+        try:
+            yield
+        finally:
+            _talking.clear()
+
+
+def speak(text, speed=None, wanted=lambda: True):
+    """Speak text using Piper TTS. `speed` overrides the global length_scale.
+    Ends early when the user holds Ctrl+Shift to say something, or when it isn't wanted anymore."""
     # Sanitize for Windows console and for Piper (strip emoji that Piper can't phonemize)
     safe = text.encode('utf-8', errors='replace').decode('utf-8', errors='replace')
     # Remove emoji/surrogates for TTS — Piper is English phonemes only
@@ -165,7 +182,8 @@ def speak(text, speed=None):
     print(f"  [TTS] {safe}")  # safe for UTF-8 console
     try:
         from speak import speak_piper
-        speak_piper(safe_tts, speed=speed)
+        with _speech:
+            speak_piper(safe_tts, speed=speed, turn=my_turn(), interrupted=lambda: hotkey_event.is_set() or not wanted())
     except Exception as e:
         print(f"  [TTS] Error: {e}")
         print(f"  [TTS] (spoken): {safe}")
@@ -239,6 +257,15 @@ def flush_stale_audio(audio_q, keep_chunks=4):
         audio_q.put(chunk)
 
 
+def microphone(audio_q):
+    """Puts what the microphone hears into the queue, in pieces of 80 ms, except while Jarwizz talks."""
+    def hear(sound, *_):
+        if not _talking.is_set():
+            audio_q.put(sound.copy().flatten())
+
+    return sd.InputStream(samplerate=SAMPLE_RATE, channels=1, dtype="float32", blocksize=CHUNK_SIZE, callback=hear)
+
+
 def record_command(audio_stream):
     """Record until silence or max duration. Returns numpy array."""
     frames = []
@@ -286,22 +313,25 @@ def record_while_held(audio_q, held_event, max_seconds=20):
     return np.concatenate(frames)
 
 
-def wait_for_command(audio_q, model, held_event):
-    """Wait for the wake word or Ctrl+Shift, whichever comes first, and record the command."""
-    flush_stale_audio(audio_q)  # Jarwizz's last answer: its own name can wake it
-    while True:
+def wait_for_command(audio_q, model, held_event, wanted=lambda: True):
+    """Wait for Ctrl+Shift or, if there is a model for it, the wake word, and record the command.
+    Returns None once that isn't wanted anymore."""
+    last = np.array([], dtype=np.float32)
+    while wanted():
         if held_event.is_set():
             set_state(STATE_WOKEN)
-            return record_while_held(audio_q, held_event)
+            with _turn:  # the first word can begin just before the keys are noticed
+                return np.concatenate([last, record_while_held(audio_q, held_event)])
         try:
-            chunk = audio_q.get(timeout=0.1)
+            last = audio_q.get(timeout=0.1)
         except queue.Empty:
             continue
-        if heard_wake_word(chunk, model):
+        if model and heard_wake_word(last, model):
             set_state(STATE_WOKEN)
             print("[VOICE] Woken! Recording command...")
-            flush_stale_audio(audio_q)
-            return record_command(audio_q)
+            with _turn:
+                return record_command(audio_q)
+    return None
 
 
 # ── Backend communication ──
@@ -363,14 +393,17 @@ def spoken_reply(result):
     return result.get("spoken") or result.get("reply") or "Done."
 
 
-def send_stop():
-    """POST stop to backend."""
+def stop_everything():
+    """The spoken kill switch. Says "Stopped." only if the backend has confirmed it."""
     import urllib.request
     req = urllib.request.Request(f"{BACKEND_URL}/stop", method="POST")
     try:
         urllib.request.urlopen(req, timeout=5)
-    except Exception:
-        pass
+    except Exception as e:
+        print(f"  [BACKEND] Stop failed: {e}")
+        speak("I could not stop it, because the backend does not answer.")
+    else:
+        speak("Stopped.")
 
 
 def approve_step(step_id):
@@ -415,7 +448,6 @@ def spoken_answer(text):
 
 APPROVAL_SECONDS = 20  # how long it listens for the answer
 _approval_lock = threading.Lock()
-_tts_finished = threading.Event()  # set when the approval prompt finished playing
 _asked_about = None  # the step whose approval is still open
 
 
@@ -427,6 +459,8 @@ def sentences(audio_q, seconds, wanted=lambda: True):
         try:
             chunk = audio_q.get(timeout=2)
         except queue.Empty:
+            if _talking.is_set():
+                continue
             return  # the microphone stopped
         if not wanted():
             return
@@ -452,11 +486,11 @@ def said_meanwhile(audio_q):
     return np.concatenate(chunks) if chunks and np.max(np.abs(chunks)) >= SILENCE_THRESHOLD else None
 
 
-def listen_for_approval(step_id):
-    """Answer a pending approval by voice. Runs in its own thread with its own recording,
+def ask_for_approval(step_id, question):
+    """Read out a pending approval, and answer it by voice. Runs in its own thread with its own recording,
     because the shared queue belongs to the main loop."""
     # The step before may have been decided by a click a moment ago. Then its thread is about to end.
-    if not step_id or not _approval_lock.acquire(timeout=10):
+    if not _approval_lock.acquire(timeout=10):
         return
 
     def undecided():
@@ -464,13 +498,14 @@ def listen_for_approval(step_id):
 
     audio_q = queue.Queue()
     try:
-        # Don't record our own TTS prompt — wait until it finished playing
-        _tts_finished.wait(timeout=15)
-        time.sleep(0.4)
+        speak(question, wanted=undecided)
+        if not undecided():
+            return
+        set_state(STATE_AWAITING_APPROVAL)  # speaking has changed it
+        time.sleep(0.4)  # the question may still echo
 
         print(f"  [APPROVAL] Listening for yes/no (step {step_id[:8]})...")
-        with sd.InputStream(samplerate=SAMPLE_RATE, channels=1, dtype="float32", blocksize=CHUNK_SIZE,
-                            callback=lambda sound, *_: audio_q.put(sound.copy().flatten())):
+        with microphone(audio_q):
             for sentence in sentences(audio_q, APPROVAL_SECONDS, undecided):
                 text, _conf = transcribe(sentence)
                 print(f"  [APPROVAL STT] '{text}'")
@@ -499,6 +534,33 @@ def is_stop_phrase(text):
     """Check already-transcribed text for stop phrases (no extra STT pass)."""
     lower = text.lower().strip()
     return any(phrase in lower for phrase in STOP_PHRASES)
+
+
+# ── Listening while a command runs ──
+
+def work_on(text, audio_q, model):
+    """Send a command to the backend, and listen for "stop" until it is done.
+    Returns the result, or None if there is nothing more to say."""
+    done = []
+
+    def work():
+        try:
+            done.append(send_command(text))
+        except Exception as e:  # it took too long, for example because an approval waits for a click
+            print(f"  [BACKEND] No answer: {e}")
+            done.append(None)
+
+    threading.Thread(target=work, daemon=True).start()
+    while (audio_np := wait_for_command(audio_q, model, hotkey_event, wanted=lambda: not done)) is not None:
+        said, _conf = transcribe(audio_np)
+        print(f"  [STT] '{said}' (still working on '{text}')")
+        if is_stop_phrase(said):
+            stop_everything()
+            return None
+        if said and not _approval_lock.locked():  # otherwise it can be the answer to the question
+            speak(("That waits for your click." if _asked_about else "I'm still working on that.") + " Say stop to cancel it.")
+        set_state(STATE_AWAITING_APPROVAL if _asked_about else STATE_EXECUTING)
+    return done[0]
 
 
 # ── Low-confidence handling ──
@@ -535,15 +597,9 @@ def ws_listener():
                     # What the backend is about to do, not how the model describes it
                     summary = data.get("summary") or data.get("description") or "do something"
                     desc = summary[:1].lower() + summary[1:]
-                    step_id = data.get("step_id", "")
-                    _asked_about = step_id
-                    _tts_finished.clear()
-                    speak(f"I need your approval to {desc}. Say yes to proceed, or no to cancel.")
-                    _tts_finished.set()
-                    set_state(STATE_AWAITING_APPROVAL)  # speaking has changed it
-                    threading.Thread(
-                        target=listen_for_approval, args=(step_id,), daemon=True
-                    ).start()
+                    question = f"I need your approval to {desc}. Say yes to proceed, or no to cancel."
+                    _asked_about = data.get("step_id", "")
+                    threading.Thread(target=ask_for_approval, args=(_asked_about, question), daemon=True).start()
 
                 elif event == "stop" or (event in ("step_approved", "step_rejected") and data.get("step_id") == _asked_about):
                     _asked_about = None  # decided, perhaps by a click, so stop listening for the answer
@@ -560,6 +616,7 @@ def ws_listener():
 
         except Exception as e:
             print(f"  [WS] Disconnected: {e}, reconnecting in 3s...")
+            _asked_about = None  # it won't hear about a decision now
             time.sleep(3)
 
 
@@ -670,9 +727,6 @@ def main():
     # Audio stream
     audio_q = queue.Queue()
 
-    def audio_callback(indata, frames, time_info, status):
-        audio_q.put(indata.copy().flatten())
-
     def handle_audio(audio_np, args):
         global current_speed
         try:
@@ -693,9 +747,11 @@ def main():
             # Check for stop phrase using the same transcript
             if args.test_stop or is_stop_phrase(text):
                 print("  [VOICE] Stop phrase detected!")
-                send_stop()
-                speak("Stopped.")
+                stop_everything()
                 return
+
+            if _approval_lock.locked() and spoken_answer(text) is not None:
+                return  # not a command, but an answer that ask_for_approval hears itself
 
             if conf < LOW_CONFIDENCE_THRESHOLD:
                 handle_low_confidence(text, conf)
@@ -709,7 +765,9 @@ def main():
 
             # Send to backend
             print(f"  [CMD] Sending to backend: '{text}'")
-            result = send_command(text)
+            result = work_on(text, audio_q, oww)
+            if result is None:
+                return
 
             if "error" in result:
                 speak(f"Error: {result['error']}")
@@ -725,25 +783,14 @@ def main():
             set_state(STATE_RESPONSE)
             time.sleep(0.5)
 
-    with sd.InputStream(
-        samplerate=SAMPLE_RATE,
-        channels=1,
-        dtype="float32",
-        blocksize=CHUNK_SIZE,
-        callback=audio_callback,
-    ):
+    with microphone(audio_q):
         while True:
-            set_state(STATE_IDLE)
+            set_state(STATE_AWAITING_APPROVAL if _asked_about else STATE_IDLE)
 
-            if args.wake:
-                print(f"\n[VOICE] Waiting for 'Hey Jarvis'{' or Ctrl+Shift' if hotkey_mode else ''}...")
+            if args.wake or hotkey_mode:
+                ways = ["say 'Hey Jarvis'"] * args.wake + ["hold Ctrl+Shift"] * hotkey_mode
+                print(f"\n[VOICE] To talk, {' or '.join(ways)}...")
                 audio_np = wait_for_command(audio_q, oww, hotkey_event)
-            elif hotkey_mode:
-                set_state(STATE_IDLE)
-                print("\n[VOICE] Press & HOLD Ctrl+Shift to talk...")
-                hotkey_event.wait()
-                set_state(STATE_WOKEN)  # broadcast 'listening' so the orb centers
-                audio_np = record_while_held(audio_q, hotkey_event)
             else:
                 print("\n[VOICE] Listening for command (continuous)...")
                 audio_np = record_command(audio_q)
