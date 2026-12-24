@@ -263,7 +263,7 @@ footer a:hover{color:var(--green)}
     <div>
       <p class="kicker"><span class="led" aria-hidden="true"></span>Local AI assistant · open source</p>
       <h1>Your computer just <span>woke up.</span></h1>
-      <p class="lede">Jarwizz is an AI assistant that lives on your machine. Say "Hey Jarvis", tell it what you need, and it plans the steps, works your browser, desktop and inbox, and reports back out loud.</p>
+      <p class="lede">Jarwizz is an AI assistant that lives on your machine. Tell it what you need, out loud or in writing, and it plans the steps, works your browser, desktop and inbox, and reports back in its own voice.</p>
       <p class="lede">Its brain runs on your own graphics card, not in someone else's data centre. And nothing it can't undo happens without your word.</p>
       <div class="ctas">
         <a class="btn primary" href="#setup">Set it up</a>
@@ -316,8 +316,8 @@ footer a:hover{color:var(--green)}
   <div class="caps">
     <div class="cap">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg>
-      <h3>Wakes when you call</h3>
-      <p>Say "Hey Jarvis", or hold Ctrl+Shift and talk. Whisper hears you and Piper answers, both on your machine. Say "stop" and it stops.</p>
+      <h3>Hears you, answers back</h3>
+      <p>Hold Ctrl+Shift and talk. Whisper hears you and Piper answers, both on your machine. Say "stop" and it stops.</p>
     </div>
     <div class="cap">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><circle cx="12" cy="12" r="4"/><circle cx="12" cy="12" r="8" stroke-dasharray="3 3"/><circle cx="12" cy="12" r="10.5" stroke-opacity=".5"/></svg>
@@ -363,7 +363,7 @@ footer a:hover{color:var(--green)}
       <h2>It shows you the plan before it moves</h2>
       <p class="sub">Four parts run side by side on your machine: llama.cpp serves the model, a Node.js backend plans and acts, a Python service handles speech, and a React dashboard shows everything.</p>
       <ol class="flow">
-        <li><b>You speak</b><span>Hold Ctrl+Shift, say "Hey Jarvis", or type in the dashboard.</span></li>
+        <li><b>You speak</b><span>Hold Ctrl+Shift and talk, or type in the dashboard.</span></li>
         <li><b>It listens</b><span>faster-whisper writes down what you said, on your computer.</span></li>
         <li><b>It plans</b><span>Fixed rules plan the simplest commands. The local model, Qwen3-VL-4B on llama.cpp, plans the rest as steps such as <code>browser_open</code> or <code>gmail_send</code>.</span></li>
         <li><b>It checks</b><span>Rules in code give every step a risk tier. The model's own label can raise a tier, never lower it.</span>
@@ -449,7 +449,7 @@ footer a:hover{color:var(--green)}
       <ul>
         <li><b>A countdown on every approval</b><span>A 60-second ring around the approval card. If you don't answer, the answer is no.</span></li>
         <li><b>Cinematic mode</b><span>A boot sequence, interface sounds and an approval chime, with one switch to turn it all off.</span></li>
-        <li><b>Answers to its own name</b><span>A custom "Jarwizz" wake word, trained on your computer.</span></li>
+        <li><b>Answers to its own name</b><span>Say "Jarwizz" from across the room and it wakes: a custom wake word, trained on your computer.</span></li>
         <li><b>Your calendar</b><span>Read and plan your day through the calendar's own API, the same way it handles Gmail.</span></li>
         <li><b>A bigger brain on demand</b><span>An optional cloud model for the hardest tasks, off unless you add a key.</span></li>
       </ul>
@@ -541,13 +541,13 @@ cd ..</code></pre></div>
       </li>
       <li>
         <h3>Start it</h3>
-        <div class="code"><pre><code>.\scripts\start-jarwizz.ps1 -Voice -UI</code></pre></div>
+        <div class="code"><pre><code>.\scripts\start-jarwizz.ps1 -Voice -NoWake -UI</code></pre></div>
         <p class="tip">The first start downloads the model, about 3.3 GB, and the voice, about 60 MB. If the launcher says <code>llama.cpp did not become healthy in time</code>, the download is still running. Give it a few minutes; <code>.run\llama-server.err.log</code> shows the progress.</p>
-        <p>With <code>-Voice</code>, the wake word is on, so the microphone listens all the time, though the sound never leaves your computer. Add <code>-NoWake</code> to talk only while you hold Ctrl+Shift. To stop everything, run <code>.\scripts\stop-jarwizz.ps1</code>.</p>
+        <p><code>-NoWake</code> keeps the microphone closed until you hold Ctrl+Shift. Hands-free waking on "Jarwizz" comes with a later release. To stop everything, run <code>.\scripts\stop-jarwizz.ps1</code>.</p>
       </li>
       <li>
         <h3>Wake it up</h3>
-        <p>Say "Hey Jarvis" and watch the orb rise, or hold Ctrl+Shift while you speak. Try "open Notepad" or "search for mechanical keyboards". Type any command that contains an email address, because Whisper often mishears them. Gmail stays simulated until you connect it.</p>
+        <p>Hold Ctrl+Shift, speak, and let go. The orb rises while it listens. Try "Jarwizz, open Notepad" or "search for mechanical keyboards". Type any command that contains an email address, because Whisper often mishears them. Gmail stays simulated until you connect it.</p>
       </li>
     </ol>
   </div>
@@ -596,7 +596,7 @@ cd ..</code></pre></div>
       <li>
         <h3>Start it</h3>
         <div class="code"><pre><code>./scripts/start-jarwizz.sh --voice --ui</code></pre></div>
-        <p>Hold Ctrl+Shift while you speak; on Linux the wake word is off by default. Logs open in a tmux window. To stop everything, run <code>./scripts/stop-jarwizz.sh</code>.</p>
+        <p>Hold Ctrl+Shift while you speak. Logs open in a tmux window. To stop everything, run <code>./scripts/stop-jarwizz.sh</code>.</p>
       </li>
     </ol>
   </div>
@@ -623,7 +623,7 @@ Invoke-RestMethod -Method Post -Uri http://localhost:4000/gmail/callback -Conten
     <li><b>It understands English only,</b> both spoken and in the rules that recognise a permanent click.</li>
     <li><b>Websites and Gmail are online, of course.</b> Your voice isn't: Whisper and Piper run on your computer, dictation in the dashboard included.</li>
     <li><b>Job applications are saved on your computer,</b> not sent.</li>
-    <li><b>The wake word is "Hey Jarvis",</b> a ready-made model, not "Jarwizz" yet.</li>
+    <li><b>It doesn't answer to its name hands-free yet.</b> Hold Ctrl+Shift to talk; the "Jarwizz" wake word is next on the roadmap.</li>
     <li><b>Type email addresses</b> rather than saying them. Jarwizz shows you the address before it sends anything.</li>
   </ul>
 </section>
@@ -744,7 +744,7 @@ Invoke-RestMethod -Method Post -Uri http://localhost:4000/gmail/callback -Conten
   };
   const TIER = { rev: ['reversible', 't-rev'], ro: ['read-only', 't-ro'], irr: ['irreversible', 't-irr'] };
   const scenes = [
-    { say: 'Hey Jarvis, open Notepad.', steps: [['app_open', 'Notepad', 'rev']], reply: 'Notepad is open.' },
+    { say: 'Jarwizz, open Notepad.', steps: [['app_open', 'Notepad', 'rev']], reply: 'Notepad is open.' },
     { say: 'Search for mechanical keyboards.', steps: [['browser_open', 'google.com', 'rev'], ['browser_type', 'mechanical keyboards', 'rev'], ['browser_read', 'the results page', 'ro']], reply: 'I found a few. The top result is a buying guide.' },
     { say: "Email Sam that I'll be ten minutes late.", steps: [['gmail_draft', 'to sam@example.com', 'rev'], ['gmail_send', 'to sam@example.com', 'irr']], ask: 'Send this email to sam@example.com?', yes: 'Yes, send it.', reply: 'Sent.' }
   ];
