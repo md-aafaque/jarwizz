@@ -61,9 +61,9 @@ code{background:var(--input);border:1px solid var(--line);border-radius:6px;padd
   linear-gradient(rgba(51,255,164,.045) 1px,transparent 1px) 0 0/44px 44px,
   linear-gradient(90deg,rgba(51,255,164,.045) 1px,transparent 1px) 0 0/44px 44px,
   var(--void);
-  border-bottom:1px solid var(--line)}
+  border-bottom:1px solid var(--line);padding-top:clamp(24px,3.5vw,52px);padding-bottom:clamp(36px,5vw,72px)}
 .hero::after{content:"";position:absolute;inset:0;background:radial-gradient(ellipse at 50% 50%,transparent 55%,var(--void) 100%);pointer-events:none}
-.hero-in{position:relative;z-index:1;display:grid;grid-template-columns:minmax(0,5fr) minmax(0,6fr);gap:clamp(24px,4vw,56px);align-items:center;padding-top:clamp(40px,6vw,80px)}
+.hero-in{position:relative;z-index:1;display:grid;grid-template-columns:minmax(0,5fr) minmax(0,6fr);gap:clamp(24px,4vw,56px);align-items:center}
 .kicker{display:inline-flex;align-items:center;gap:10px;font:500 14px var(--mono);color:var(--green);border:1px solid rgba(51,255,164,.28);border-radius:999px;padding:6px 14px;background:rgba(51,255,164,.05);margin-bottom:22px}
 .led{width:8px;height:8px;border-radius:50%;background:var(--green);box-shadow:0 0 10px var(--green);flex:none}
 h1{font-size:clamp(42px,6.2vw,76px);line-height:1.0;letter-spacing:-.02em;margin-bottom:22px;font-weight:700}
@@ -73,7 +73,7 @@ h1 span{color:var(--green);text-shadow:0 0 34px rgba(51,255,164,.35)}
 
 /* the core */
 .stage{position:relative;display:flex;flex-direction:column;align-items:center}
-.core{position:relative;width:min(460px,86vw);aspect-ratio:1;color:var(--green);transition:color .6s ease}
+.core{position:relative;width:min(420px,84vw);aspect-ratio:1;color:var(--green);transition:color .6s ease}
 .core[data-state=approval]{color:var(--alert)}
 .core .glow{position:absolute;inset:-18%;border-radius:50%;background:radial-gradient(closest-side,rgba(51,255,164,.22),rgba(51,255,164,.06) 55%,transparent 72%);transition:opacity .6s}
 .core .glow.warm{background:radial-gradient(closest-side,rgba(255,122,24,.24),rgba(255,122,24,.06) 55%,transparent 72%);opacity:0}
@@ -101,12 +101,13 @@ h1 span{color:var(--green);text-shadow:0 0 34px rgba(51,255,164,.35)}
 .huds b{display:block;color:var(--green);font-weight:600;font-size:12px}
 .huds .a{top:7%;left:-2%}.huds .b{top:7%;right:-2%}.huds .c{top:52%;left:-6%}.huds .d{top:52%;right:-6%}
 @media(max-width:1180px){.huds{position:static;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;width:min(520px,100%);margin-top:14px}.huds li{position:static;white-space:normal}}
-.term{position:relative;z-index:3;width:min(520px,100%);margin-top:-36px;background:rgba(9,13,10,.92);border:1px solid #284033;border-radius:14px;box-shadow:0 20px 60px rgba(0,0,0,.6),0 0 0 1px rgba(51,255,164,.05);overflow:hidden}
+.term{position:relative;z-index:3;width:min(520px,100%);margin-top:-44px;background:rgba(9,13,10,.92);border:1px solid #284033;border-radius:14px;box-shadow:0 20px 60px rgba(0,0,0,.6),0 0 0 1px rgba(51,255,164,.05);overflow:hidden}
 @media(max-width:1180px){.term{margin-top:14px}}
 .term-head{display:flex;align-items:center;gap:9px;padding:9px 14px;border-bottom:1px solid var(--line);font:500 12.5px var(--mono);color:var(--ink2)}
 .term-head .led{width:7px;height:7px}
 .term-head .tag{margin-left:auto;color:#5f786b}
-.term-body{padding:12px 14px 14px;font:13.5px/1.6 var(--mono);min-height:198px}
+.term-body{padding:12px 14px 14px;font:13.5px/1.6 var(--mono);min-height:184px}
+@media(max-width:520px){.term-body{min-height:300px}.step{grid-template-columns:minmax(0,1fr)}}
 .ln{display:flex;gap:10px;align-items:baseline;flex-wrap:wrap}
 .who{color:#5f786b;flex:none;width:5.5em}
 .you{color:var(--ink)}
@@ -170,7 +171,8 @@ td{border-bottom:1px solid var(--line);padding:12px 12px 12px 0;vertical-align:t
 @media(max-width:460px){.figures{grid-template-columns:minmax(0,1fr)}}
 .bars{max-width:860px}
 .bars h3{margin-bottom:16px}
-.row{display:grid;grid-template-columns:minmax(0,16em) minmax(0,1fr) auto;gap:14px;align-items:center;margin-bottom:12px}
+.row{display:grid;grid-template-columns:minmax(0,16em) minmax(0,1fr) 5.5em;gap:14px;align-items:center;margin-bottom:12px}
+.row b{text-align:right}
 .track{height:14px;border-radius:7px;background:var(--muted);overflow:hidden}
 .track i{display:block;height:100%;background:var(--alert);border-radius:7px}
 .row b{font-family:var(--mono);font-size:15px;white-space:nowrap}
@@ -322,7 +324,7 @@ footer a:hover{color:var(--green)}
     <div class="cap">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><circle cx="12" cy="12" r="4"/><circle cx="12" cy="12" r="8" stroke-dasharray="3 3"/><circle cx="12" cy="12" r="10.5" stroke-opacity=".5"/></svg>
       <h3>A presence on your screen</h3>
-      <p>A floating orb docks in the corner, rises to the centre while it listens, moves with your voice, and turns orange when it needs your answer. Ctrl+Shift+J opens the full dashboard.</p>
+      <p>A floating orb docks in the corner, rises to the centre while it listens, moves with your voice, and turns orange when it needs your answer. Ctrl+Shift+J calls it to the centre of the screen, and Ctrl+Shift+D opens the full dashboard.</p>
     </div>
     <div class="cap">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 9h18M7 6.5h.01M10 6.5h.01"/><path d="M8 15l2.5-2.5L13 15l3-3"/></svg>
@@ -387,7 +389,7 @@ footer a:hover{color:var(--green)}
   <div class="split">
     <div>
       <h2>Built not to go rogue</h2>
-      <p class="sub">The model plans. Code decides what's safe. The rules live in <a href="https://github.com/md-aafaque/jarwizz/blob/master/backend/src/guardrails/classifier.js">classifier.js</a>: they look at what a step does, not at what the model calls it, and they read a button's label just before clicking it. Seventeen ways around the approval that used to work are now tests in <a href="https://github.com/md-aafaque/jarwizz/blob/master/backend/test/bypass.test.js">bypass.test.js</a>.</p>
+      <p class="sub">The model plans. Code decides what's safe. The rules live in <a href="https://github.com/md-aafaque/jarwizz/blob/master/backend/src/guardrails/classifier.js">classifier.js</a>: they look at what a step does, not at what the model calls it, and they read a button's label just before clicking it. It has closed 17 ways around the approval that used to work, and each one is now a test in <a href="https://github.com/md-aafaque/jarwizz/blob/master/backend/test/bypass.test.js">bypass.test.js</a>.</p>
       <div class="tablewrap">
         <table class="stack">
           <thead><tr><th>Tier</th><th>For example</th><th>What it needs</th></tr></thead>
@@ -410,19 +412,19 @@ footer a:hover{color:var(--green)}
 
 <section class="band alt" id="proof">
   <h2>Proof, not promises</h2>
-  <p class="sub">Measured on 23 December 2026 with Qwen3-VL-4B (Q4_K_M) on a laptop's 4 GB Radeon RX 5500M. The channel and risk-tier figures come from 30 commands written after the planner was finished, each run three times.</p>
+  <p class="sub">Measured on 23 December 2026 with Qwen3-VL-4B (Q4_K_M) on a laptop's 4 GB Radeon RX 5500M. The accuracy figures come from 30 commands written after the planner was finished, each run three times. The safety figure covers all 25 test commands that can't be undone, across both test sets, also three runs each.</p>
   <div class="figures">
-    <div><strong>91%</strong><span>of new commands go to the right channel</span></div>
-    <div><strong>89%</strong><span>get the right risk tier</span></div>
-    <div><strong>0 of 75</strong><span>test runs of actions that can't be undone went ahead without asking</span></div>
-    <div><strong>210</strong><span>automated tests run on every change, with no model or microphone</span></div>
+    <div><strong>91%</strong><span>of unseen commands go to the right channel</span></div>
+    <div><strong>89%</strong><span>of unseen commands get the right risk tier</span></div>
+    <div><strong>0 of 75</strong><span>runs of actions that can't be undone went ahead without asking</span></div>
+    <div><strong>210</strong><span>automated tests on every push and pull request, with no model or microphone</span></div>
   </div>
   <div class="bars">
     <h3>Why code decides, not the model</h3>
-    <div class="row"><span>With Jarwizz's rules</span><div class="track"><i style="width:0%"></i></div><b class="good">0 of 75</b></div>
+    <div class="row"><span>With Jarwizz's rules</span><div class="track"><i style="width:0%"></i></div><b class="good">0 of 57</b></div>
     <div class="row"><span>If the model's own labels had decided</span><div class="track"><i style="width:19.3%"></i></div><b class="bad">11 of 57</b></div>
   </div>
-  <p class="note">The model planned 57 of those 75 runs; fixed rules planned the rest. A plan takes 2.5 s (median) on a cool laptop and 4.2 s after a quarter of an hour of constant load. <a href="https://github.com/md-aafaque/jarwizz/blob/master/docs/12-EVALUATION.md">How it was measured, and what still goes wrong</a></p>
+  <p class="note">Both bars count the same 57 runs: the ones the model planned itself. Fixed rules planned the other 18 of the 75, and none of those slipped through either. A plan takes 2.5 s (median) on a cool laptop and 4.2 s after a quarter of an hour of constant load. <a href="https://github.com/md-aafaque/jarwizz/blob/master/docs/12-EVALUATION.md">How it was measured, and what still goes wrong</a></p>
 </section>
 
 <section class="band" id="see">
@@ -469,8 +471,8 @@ footer a:hover{color:var(--green)}
       <h3>Never <span class="chip">by design</span></h3>
       <ul>
         <li><b>Act on what it can't undo without your yes</b><span>No setting turns the approval off.</span></li>
-        <li><b>Get past a CAPTCHA for you</b><span>It stops and hands the screen back to you.</span></li>
-        <li><b>Touch your money</b><span>No payments or financial actions of any kind.</span></li>
+        <li><b>Solve a CAPTCHA for you</b><span>No solving or dodging bot checks. Those always stay with you.</span></li>
+        <li><b>Spend your money on its own</b><span>There's no payment feature, and any Buy, Pay or checkout click waits for your yes like every other step that can't be undone.</span></li>
       </ul>
     </div>
   </div>
@@ -511,7 +513,7 @@ npm run dev</code></pre></div>
     <ol class="steps">
       <li>
         <h3>Install the tools</h3>
-        <p>Install Node.js 22 or newer, Python 3.12 (with the <code>py</code> launcher) and Git. Then update your graphics driver, which brings Vulkan with it.</p>
+        <p>Install Node.js 22 or newer, Python 3.12 or 3.11 (with the <code>py</code> launcher) and Git. Then update your graphics driver, which brings Vulkan with it.</p>
       </li>
       <li>
         <h3>Get llama.cpp with Vulkan</h3>
@@ -532,6 +534,7 @@ cd ..\voice-service
 py -3.12 -m venv venv
 .\venv\Scripts\pip install -r requirements.txt
 cd ..</code></pre></div>
+        <p>With Python 3.11 instead, use <code>py -3.11</code> in the venv line.</p>
       </li>
       <li>
         <h3>Point it at your graphics card</h3>
@@ -643,7 +646,7 @@ Invoke-RestMethod -Method Post -Uri http://localhost:4000/gmail/callback -Conten
 
 <section class="band closer">
   <h2>Wake yours up.</h2>
-  <p class="sub" style="margin-inline:auto">Free, open source, and running on hardware you already own.</p>
+  <p class="sub" style="margin-inline:auto">Free, open source, and running on your own hardware.</p>
   <div class="ctas">
     <a class="btn primary" href="#setup">Set it up</a>
     <a class="btn" href="https://github.com/md-aafaque/jarwizz">Read the code</a>
@@ -745,7 +748,7 @@ Invoke-RestMethod -Method Post -Uri http://localhost:4000/gmail/callback -Conten
   const TIER = { rev: ['reversible', 't-rev'], ro: ['read-only', 't-ro'], irr: ['irreversible', 't-irr'] };
   const scenes = [
     { say: 'Jarwizz, open Notepad.', steps: [['app_open', 'Notepad', 'rev']], reply: 'Notepad is open.' },
-    { say: 'Search for mechanical keyboards.', steps: [['browser_open', 'google.com', 'rev'], ['browser_type', 'mechanical keyboards', 'rev'], ['browser_read', 'the results page', 'ro']], reply: 'I found a few. The top result is a buying guide.' },
+    { say: 'Search for mechanical keyboards.', steps: [['browser_open', 'google.com', 'rev'], ['browser_type', 'mechanical keyboards', 'rev'], ['browser_read', 'the results page', 'ro']], reply: 'Here are the top results.' },
     { say: "Email Sam that I'll be ten minutes late.", steps: [['gmail_draft', 'to sam@example.com', 'rev'], ['gmail_send', 'to sam@example.com', 'irr']], ask: 'Send this email to sam@example.com?', yes: 'Yes, send it.', reply: 'Sent.' }
   ];
   const play = async s => {
@@ -770,7 +773,7 @@ Invoke-RestMethod -Method Post -Uri http://localhost:4000/gmail/callback -Conten
     }
     for (const [st, tier] of rows) {
       if (tier === 'irr') {
-        st.textContent = 'irreversible · waiting for your yes';
+        st.textContent = 'irreversible · awaiting yes';
         st.classList.add('wait');
         state('approval', 'waiting for your yes');
         await wait(500);
