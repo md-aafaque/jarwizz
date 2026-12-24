@@ -23,3 +23,6 @@ backend/uploads/
 frontend/public/jarvis-*.wav
 frontend/public/jarvis-*.mp3
 voice-service/tts/models/
+
+# Website: the screenshots are copied in by the build command in vercel.json
+site/assets/
