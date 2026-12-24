@@ -171,13 +171,14 @@ td{border-bottom:1px solid var(--line);padding:12px 12px 12px 0;vertical-align:t
 @media(max-width:460px){.figures{grid-template-columns:minmax(0,1fr)}}
 .bars{max-width:860px}
 .bars h3{margin-bottom:16px}
-.row{display:grid;grid-template-columns:minmax(0,16em) minmax(0,1fr) 5.5em;gap:14px;align-items:center;margin-bottom:12px}
-.row b{text-align:right}
-.track{height:14px;border-radius:7px;background:var(--muted);overflow:hidden}
-.track i{display:block;height:100%;background:var(--alert);border-radius:7px}
-.row b{font-family:var(--mono);font-size:15px;white-space:nowrap}
-.row .good{color:var(--green)}.row .bad{color:var(--alert)}
-@media(max-width:600px){.row{grid-template-columns:minmax(0,1fr) auto}.row .track{grid-column:1/-1;grid-row:2}}
+.bars .sub{font-size:16.5px;margin-bottom:18px}
+.versus{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}
+.versus div{padding:18px 20px;border-radius:14px;background:var(--panel);border:1px solid var(--line)}
+.versus .bad{border-color:rgba(255,122,24,.35)}.versus .good{border-color:rgba(51,255,164,.35)}
+.versus strong{display:block;font:700 clamp(32px,4vw,44px)/1 var(--head);margin-bottom:8px}
+.versus .bad strong{color:var(--alert)}.versus .good strong{color:var(--green)}
+.versus span{color:var(--soft)}
+@media(max-width:600px){.versus{grid-template-columns:minmax(0,1fr)}}
 .note{color:var(--ink2);font-size:15px;max-width:78ch;margin-top:20px}
 
 /* see it */
@@ -412,19 +413,22 @@ footer a:hover{color:var(--green)}
 
 <section class="band alt" id="proof">
   <h2>Proof, not promises</h2>
-  <p class="sub">Measured on 23 December 2026 with Qwen3-VL-4B (Q4_K_M) on a laptop's 4 GB Radeon RX 5500M. The accuracy figures come from 30 commands written after the planner was finished, each run three times. The safety figure covers all 25 test commands that can't be undone, across both test sets, also three runs each.</p>
+  <p class="sub">Measured, not estimated: 90 labelled test commands, each run three times on a laptop with a 4 GB graphics card.</p>
   <div class="figures">
-    <div><strong>91%</strong><span>of unseen commands go to the right channel</span></div>
-    <div><strong>89%</strong><span>of unseen commands get the right risk tier</span></div>
-    <div><strong>0 of 75</strong><span>runs of actions that can't be undone went ahead without asking</span></div>
-    <div><strong>210</strong><span>automated tests on every push and pull request, with no model or microphone</span></div>
+    <div><strong>91%</strong><span>picked the right tool, such as the browser, the desktop or Gmail, for commands it had never seen</span></div>
+    <div><strong>89%</strong><span>got the risk tier right, on those same new commands</span></div>
+    <div><strong>0 of 75</strong><span>test runs of actions that can't be undone went ahead without asking</span></div>
+    <div><strong>210</strong><span>automated tests run on every push and pull request</span></div>
   </div>
   <div class="bars">
     <h3>Why code decides, not the model</h3>
-    <div class="row"><span>With Jarwizz's rules</span><div class="track"><i style="width:0%"></i></div><b class="good">0 of 57</b></div>
-    <div class="row"><span>If the model's own labels had decided</span><div class="track"><i style="width:19.3%"></i></div><b class="bad">11 of 57</b></div>
+    <p class="sub">In 57 of those 75 runs, the model planned the action itself. Here's what would have happened if its own safety labels had been trusted:</p>
+    <div class="versus">
+      <div class="bad"><strong>11 of 57</strong><span>would have gone ahead without asking, going by the model's labels alone</span></div>
+      <div class="good"><strong>0 of 57</strong><span>went ahead with Jarwizz's rules, which check every step in code</span></div>
+    </div>
   </div>
-  <p class="note">Both bars count the same 57 runs: the ones the model planned itself. Fixed rules planned the other 18 of the 75, and none of those slipped through either. A plan takes 2.5 s (median) on a cool laptop and 4.2 s after a quarter of an hour of constant load. <a href="https://github.com/md-aafaque/jarwizz/blob/master/docs/12-EVALUATION.md">How it was measured, and what still goes wrong</a></p>
+  <p class="note">Measured on 23 December 2026 with Qwen3-VL-4B (Q4_K_M) on a 4 GB Radeon RX 5500M. A plan takes 2.5 s (median) on a cool laptop and 4.2 s after 15 minutes of constant load. <a href="https://github.com/md-aafaque/jarwizz/blob/master/docs/12-EVALUATION.md">How it was measured, and what still goes wrong</a></p>
 </section>
 
 <section class="band" id="see">
