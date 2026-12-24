@@ -1,0 +1,514 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Jarwizz: a voice assistant that runs on your computer</title>
+<meta name="description" content="Jarwizz is a free, open-source voice assistant that runs on your own computer. A local language model plans; code decides what needs your approval. Setup guide for Windows and Linux.">
+<link rel="canonical" href="https://md-aafaque.github.io/jarwizz/">
+<meta property="og:type" content="website">
+<meta property="og:title" content="Jarwizz: a voice assistant that runs on your computer">
+<meta property="og:description" content="A local language model plans what you ask for. Code decides what needs your yes. Free and open source.">
+<meta property="og:url" content="https://md-aafaque.github.io/jarwizz/">
+<meta property="og:image" content="https://md-aafaque.github.io/jarwizz/assets/plan.png">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="theme-color" content="#0a0d0b">
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&family=Space+Grotesk:wght@500;600&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:dark;--void:#0a0d0b;--panel:#121710;--raised:#171d15;--input:#0f1310;--green:#33ffa4;--green-dim:#1f9e68;--muted:#26382e;--amber:#e8b339;--red:#e85b4e;--blue:#4ea8de;--ink:#e8f5ee;--ink2:#8fa89b;--line:#223026;--sans:Inter,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;--head:"Space Grotesk",Inter,system-ui,sans-serif;--mono:"JetBrains Mono",ui-monospace,Consolas,monospace}
+*{box-sizing:border-box;min-width:0}
+html{scroll-behavior:smooth;scroll-padding-top:72px}
+body{margin:0;background:var(--void);color:var(--ink);font:17px/1.6 var(--sans);overflow-x:clip}
+img{max-width:100%;height:auto;display:block}
+a{color:var(--green)}
+a:hover{color:#8dffcb}
+:focus-visible{outline:2px solid var(--green);outline-offset:3px;border-radius:4px}
+h1,h2,h3{font-family:var(--head);font-weight:600;line-height:1.1;margin:0 0 .5em}
+h1{font-size:clamp(34px,5.2vw,54px);line-height:1.05;letter-spacing:-.01em}
+h2{font-size:clamp(26px,3.4vw,38px)}
+h3{font-size:20px}
+p{margin:0 0 1em}
+code,pre{font-family:var(--mono);font-size:14.5px}
+code{background:var(--input);border:1px solid var(--line);border-radius:6px;padding:1px 6px;overflow-wrap:anywhere}
+.band{padding-block:clamp(40px,6vw,88px);padding-left:max(16px,5vw,calc((100% - 1240px)/2),env(safe-area-inset-left,0px));padding-right:max(16px,5vw,calc((100% - 1240px)/2),env(safe-area-inset-right,0px))}
+.alt{background:var(--panel)}
+.sub{color:var(--ink2);max-width:68ch}
+.muted{color:var(--ink2)}
+
+/* top bar */
+.top{position:sticky;top:0;z-index:10;display:flex;align-items:center;gap:20px;padding-block:12px;padding-inline:max(16px,5vw,calc((100% - 1240px)/2));background:rgba(10,13,11,.88);backdrop-filter:blur(8px);border-bottom:1px solid var(--line)}
+.brand{display:flex;align-items:center;gap:10px;font:600 20px var(--head);color:var(--ink);text-decoration:none}
+.dot{width:18px;height:18px;border-radius:50%;background:radial-gradient(circle at 38% 34%,#c8ffe6,var(--green) 45%,#0e5a3a);box-shadow:0 0 14px rgba(51,255,164,.55)}
+.scroll{display:flex;gap:4px;overflow-x:auto;margin-left:auto}
+.scroll a{flex:none;color:var(--ink2);text-decoration:none;padding:10px 12px;border-radius:8px;font-size:15px}
+.scroll a:hover{color:var(--ink);background:var(--raised)}
+.top .btn{flex:none}
+@media(max-width:760px){.scroll{display:none}.top .btn{margin-left:auto}}
+
+/* buttons */
+.btn{display:inline-flex;align-items:center;justify-content:center;min-height:44px;padding:10px 18px;border-radius:10px;border:1px solid var(--green-dim);color:var(--ink);text-decoration:none;font-weight:600;font-size:16px;background:transparent}
+.btn:hover{border-color:var(--green);color:var(--ink);background:rgba(51,255,164,.06)}
+.btn.primary{background:var(--green);border-color:var(--green);color:#03150c}
+.btn.primary:hover{background:#7dffc4;color:#03150c}
+.ctas{display:flex;flex-wrap:wrap;gap:12px;margin:28px 0 24px}
+
+/* hero */
+.hero{display:grid;grid-template-columns:minmax(0,5fr) minmax(0,7fr);gap:clamp(28px,4vw,64px);align-items:center;padding-top:clamp(36px,5vw,72px);overflow:clip}
+.hero>*{margin:0}
+.hero .lede{font-size:clamp(17px,1.6vw,19px);color:#cfe3d8;max-width:52ch}
+.facts{list-style:none;padding:0;margin:0;display:flex;flex-wrap:wrap;gap:8px 20px;color:var(--ink2);font-size:15px}
+.facts li{display:flex;align-items:center;gap:8px}
+.facts li::before{content:"";width:7px;height:7px;border-radius:50%;background:var(--green-dim)}
+.shotwrap{position:relative;margin:0}
+.shotwrap::before{content:"";position:absolute;inset:-14% -10%;background:radial-gradient(closest-side,rgba(51,255,164,.2),rgba(51,255,164,.06) 55%,transparent 72%);z-index:0;animation:breathe 7s ease-in-out infinite;pointer-events:none}
+@keyframes breathe{50%{opacity:.55;transform:scale(.95)}}
+.window{position:relative;z-index:1;border:1px solid #2c3d31;border-radius:14px;overflow:hidden;background:var(--panel);box-shadow:0 24px 60px rgba(0,0,0,.55)}
+.window .bar{display:flex;align-items:center;gap:7px;padding:10px 14px;border-bottom:1px solid var(--line);font:13px var(--mono);color:var(--ink2)}
+.window .bar i{width:10px;height:10px;border-radius:50%;background:#2c3d31}
+.window .bar span{margin-left:8px}
+figcaption{position:relative;z-index:1;color:var(--ink2);font-size:14.5px;margin-top:12px;max-width:70ch}
+@media(max-width:900px){.hero{grid-template-columns:minmax(0,1fr)}}
+
+/* three */
+.three{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:clamp(20px,3vw,40px);margin:32px 0 44px}
+#what .shot{max-width:1100px}
+.three h3{display:flex;align-items:center;gap:10px}
+.three h3::before{content:"";width:12px;height:12px;border-radius:50%;flex:none}
+.three .t1 h3::before{background:var(--blue)}.three .t2 h3::before{background:var(--green)}.three .t3 h3::before{background:var(--amber)}
+.three p{color:#cfe3d8;margin:0}
+@media(max-width:820px){.three{grid-template-columns:minmax(0,1fr)}}
+.shot{margin:0}
+.shot img{border:1px solid #2c3d31;border-radius:12px}
+
+/* how */
+.split{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:clamp(28px,4vw,64px);align-items:start}
+@media(max-width:900px){.split{grid-template-columns:minmax(0,1fr)}}
+.flow{list-style:none;padding:0;margin:24px 0 0}
+.flow>li{position:relative;padding:0 0 22px 36px;border-left:2px solid var(--muted);margin-left:9px}
+.flow>li:last-child{border-left-color:transparent;padding-bottom:0}
+.flow>li::before{content:"";position:absolute;left:-10px;top:3px;width:18px;height:18px;border-radius:50%;background:var(--void);border:2px solid var(--green-dim)}
+.alt .flow>li::before{background:var(--panel)}
+.flow b{display:block;font:600 19px/1.3 var(--head);margin-bottom:2px}
+.flow span{color:#cfe3d8}
+.fork{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin-top:10px}
+.fork div{padding:12px 14px;border-radius:12px;background:var(--raised);border:1px solid var(--line)}
+.fork .ok b{color:var(--green)}.fork .wait b{color:var(--amber)}
+.fork span{font-size:15px}
+@media(max-width:480px){.fork{grid-template-columns:minmax(0,1fr)}}
+
+/* tiers */
+.tablewrap{overflow-x:auto;margin:24px 0}
+table{border-collapse:collapse;width:100%;font-size:15.5px}
+th{text-align:left;font-weight:600;color:var(--ink2);border-bottom:1px solid var(--line);padding:10px 12px 10px 0}
+td{border-bottom:1px solid var(--line);padding:12px 12px 12px 0;vertical-align:top}
+.tier{display:inline-flex;align-items:center;gap:8px;font-weight:600;white-space:nowrap}
+.tier::before{content:"";width:10px;height:10px;border-radius:50%;background:currentColor}
+.ro{color:var(--blue)}.rev{color:var(--green)}.irr{color:var(--amber)}.ref{color:var(--red)}
+@media(max-width:600px){table{font-size:14.5px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px;border-bottom:1px solid var(--line)}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:7.5em;text-align:start}.stack td::before{content:attr(data-l);float:inline-start;width:7em;margin-inline-start:-7.5em;color:var(--ink2);white-space:normal}.stack td:empty{display:none}}
+
+/* results */
+.figures{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:24px;margin:32px 0 40px}
+.figures div{border-top:2px solid var(--green-dim);padding-top:14px}
+.figures strong{display:block;font:600 clamp(40px,5vw,60px)/1 var(--head);color:var(--green);margin-bottom:8px}
+.figures span{color:#cfe3d8}
+@media(max-width:700px){.figures{grid-template-columns:minmax(0,1fr)}}
+.bars{max-width:820px}
+.bars h3{margin-bottom:16px}
+.row{display:grid;grid-template-columns:minmax(0,15em) minmax(0,1fr) auto;gap:14px;align-items:center;margin-bottom:12px}
+.track{height:14px;border-radius:7px;background:var(--muted);overflow:hidden}
+.track i{display:block;height:100%;background:var(--amber);border-radius:7px}
+.row b{font-family:var(--mono);font-size:15px;white-space:nowrap}
+.row .good{color:var(--green)}.row .bad{color:var(--amber)}
+@media(max-width:600px){.row{grid-template-columns:minmax(0,1fr) auto}.row .track{grid-column:1/-1;grid-row:2}}
+.note{color:var(--ink2);font-size:15px;max-width:76ch;margin-top:20px}
+
+/* code */
+.code{position:relative;margin:12px 0 16px}
+pre{margin:0;background:var(--input);border:1px solid var(--line);border-radius:10px;padding:46px 18px 16px;overflow-x:auto;line-height:1.55;color:#d9f2e4}
+pre code{background:none;border:0;padding:0;font-size:inherit;overflow-wrap:normal}
+.copy{position:absolute;top:5px;right:6px;min-height:36px;padding:6px 12px;border-radius:8px;border:1px solid var(--line);background:var(--raised);color:var(--ink2);font:500 13px var(--sans);cursor:pointer}
+.copy:hover{color:var(--ink);border-color:var(--green-dim)}
+
+/* setup */
+.req{list-style:none;padding:0;margin:20px 0 32px;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px 32px;max-width:980px}
+.req li{padding-left:22px;position:relative;color:#cfe3d8}
+.req li::before{content:"";position:absolute;left:0;top:.62em;width:8px;height:8px;border-radius:2px;background:var(--green-dim)}
+@media(max-width:700px){.req{grid-template-columns:minmax(0,1fr)}}
+.tabs{display:flex;gap:6px;border-bottom:1px solid var(--line);margin-bottom:8px}
+.tabs button{min-height:44px;padding:10px 18px;border:0;border-bottom:2px solid transparent;background:none;color:var(--ink2);font:600 16px var(--sans);cursor:pointer;margin-bottom:-1px}
+.tabs button[aria-selected=true]{color:var(--ink);border-bottom-color:var(--green)}
+.panel{max-width:980px}
+.steps{list-style:none;padding:0;margin:24px 0 0;counter-reset:s}
+.steps>li{counter-increment:s;position:relative;padding:0 0 28px 52px}
+.steps>li::before{content:counter(s);position:absolute;left:0;top:0;width:34px;height:34px;border-radius:50%;display:grid;place-items:center;background:var(--muted);color:var(--green);font:600 16px var(--head)}
+.steps h3{padding-top:4px}
+.steps p{color:#cfe3d8}
+.tip{border-left:3px solid var(--amber);background:var(--raised);padding:12px 16px;border-radius:0 10px 10px 0;color:#e9dcc0;margin:12px 0 16px}
+details{border:1px solid var(--line);border-radius:12px;padding:4px 18px;margin-top:8px;max-width:980px;background:var(--void)}
+summary{cursor:pointer;min-height:44px;display:flex;align-items:center;font-weight:600}
+details[open]{padding-bottom:16px}
+
+/* lists */
+.cols{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px 40px;padding:0;margin:20px 0 0;list-style:none}
+.cols li{color:#cfe3d8}
+.cols b{color:var(--ink)}
+@media(max-width:760px){.cols{grid-template-columns:minmax(0,1fr)}}
+.qa{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:20px 40px;margin-top:24px}
+.qa h3{font-size:17px;font-family:var(--sans);margin-bottom:6px}
+.qa p{color:#cfe3d8;margin:0;font-size:16px}
+@media(max-width:760px){.qa{grid-template-columns:minmax(0,1fr)}}
+
+footer{border-top:1px solid var(--line);color:var(--ink2);font-size:15px}
+footer .inner{display:flex;flex-wrap:wrap;gap:12px 28px;justify-content:space-between;align-items:center}
+footer nav{display:flex;flex-wrap:wrap;gap:8px 20px}
+footer a{color:var(--ink2)}
+footer a:hover{color:var(--green)}
+@media(prefers-reduced-motion:reduce){*{animation:none!important}html{scroll-behavior:auto}}
+</style>
+</head>
+<body>
+
+<header class="top">
+  <a class="brand" href="#top"><span class="dot" aria-hidden="true"></span>Jarwizz</a>
+  <nav class="scroll" aria-label="Sections">
+    <a href="#how">How it works</a>
+    <a href="#safety">Safety</a>
+    <a href="#results">Results</a>
+    <a href="#try">Try it</a>
+    <a href="#setup">Set it up</a>
+  </nav>
+  <a class="btn" href="https://github.com/md-aafaque/jarwizz">GitHub</a>
+</header>
+
+<main>
+<section class="band hero" id="top">
+  <div>
+    <h1>A voice assistant that runs on your own computer</h1>
+    <p class="lede">Ask out loud or type. A local language model plans the steps, and Jarwizz carries them out in the browser, on the desktop or in Gmail.</p>
+    <p class="lede">The model never decides what is safe. Code does: sending an email, deleting a file or acting on an unknown website always waits for your yes.</p>
+    <div class="ctas">
+      <a class="btn primary" href="#setup">Set it up</a>
+      <a class="btn" href="#try">Try it without a model</a>
+    </div>
+    <ul class="facts">
+      <li>Runs on a 4 GB graphics card</li>
+      <li>Your voice stays on your computer</li>
+      <li>Free and open source, MIT</li>
+    </ul>
+  </div>
+  <figure class="shotwrap">
+    <div class="window">
+      <div class="bar" aria-hidden="true"><i></i><i></i><i></i><span>Jarwizz dashboard</span></div>
+      <img src="assets/demo.gif" width="1500" height="960" alt="Jarwizz dashboard: opening an app runs straight away; before an email is sent, an approval window shows the address, subject and text and waits for a yes">
+    </div>
+    <figcaption>Opening an app needs no approval. Before it sends an email, Jarwizz shows the address, the subject and the text, and waits. Recorded in mock mode, so nothing real opened or was sent.</figcaption>
+  </figure>
+</section>
+
+<section class="band alt" id="what">
+  <h2>Say it, see the plan, approve what matters</h2>
+  <div class="three">
+    <div class="t1"><h3>Talk or type</h3><p>Hold Ctrl+Shift and speak, or say "Hey Jarvis". Whisper turns your speech into text and Piper reads the answers aloud, both on your computer.</p></div>
+    <div class="t2"><h3>It acts</h3><p>It searches and reads the web, opens apps, types, creates files, looks at your screen, reads and writes email, and drafts job applications.</p></div>
+    <div class="t3"><h3>It asks</h3><p>Every plan shows a risk tier for each step. Before anything that can't be undone, you see exactly what will happen, and nothing runs until you say yes.</p></div>
+  </div>
+  <figure class="shot">
+    <img src="assets/plan.png" width="1770" height="1110" loading="lazy" alt="The Jarwizz chat: each step of a plan is listed with its risk tier and its result">
+    <figcaption>In the chat, every step of a plan shows its risk tier and what became of it.</figcaption>
+  </figure>
+</section>
+
+<section class="band" id="how">
+  <div class="split">
+    <div>
+      <h2>How a command becomes an action</h2>
+      <p class="sub">Four parts run side by side on your machine: llama.cpp serves the model, a Node.js backend plans and acts, a Python service handles speech, and a React dashboard shows it all.</p>
+      <ol class="flow">
+        <li><b>You</b><span>Hold Ctrl+Shift, say "Hey Jarvis", or type in the dashboard.</span></li>
+        <li><b>Speech to text</b><span>faster-whisper writes down what you said, on your computer.</span></li>
+        <li><b>Planner</b><span>Fixed rules plan the simplest commands. The local model, Qwen3-VL-4B on llama.cpp, plans the rest as steps such as <code>browser_open</code> or <code>gmail_send</code>.</span></li>
+        <li><b>Guardrails</b><span>Every step gets a risk tier from rules in code. The model's own label can raise a tier, never lower it.</span>
+          <div class="fork">
+            <div class="ok"><b>Can be undone</b><span>Runs straight away, and you see it in the plan and the log.</span></div>
+            <div class="wait"><b>Can't be undone</b><span>Waits for your yes, given by click or by voice.</span></div>
+          </div>
+        </li>
+        <li><b>Router</b><span>Each step goes to an API where there is one, such as Gmail, and otherwise to the browser (Playwright) or the desktop.</span></li>
+        <li><b>Answer</b><span>Piper says what happened, and the action log keeps a record of every step.</span></li>
+      </ol>
+    </div>
+    <figure class="shot">
+      <img src="assets/log.png" width="1770" height="1110" loading="lazy" alt="The Jarwizz action log: each step with its time, risk tier and outcome">
+      <figcaption>The action log keeps every step, with its tier and what happened.</figcaption>
+    </figure>
+  </div>
+</section>
+
+<section class="band alt" id="safety">
+  <div class="split">
+    <div>
+      <h2>Code decides what needs your yes</h2>
+      <p class="sub">The rules are plain code in <a href="https://github.com/md-aafaque/jarwizz/blob/master/backend/src/guardrails/classifier.js">classifier.js</a>. They look at what a step does, not at what the model calls it, and they read a button's label just before clicking it. Seventeen ways around the approval that used to work are now tests in <a href="https://github.com/md-aafaque/jarwizz/blob/master/backend/test/bypass.test.js">bypass.test.js</a>.</p>
+      <div class="tablewrap">
+        <table class="stack">
+          <thead><tr><th>Tier</th><th>For example</th><th>What it needs</th></tr></thead>
+          <tbody>
+            <tr><td><span class="tier ro">Read-only</span></td><td>Read your mail or a page on your whitelist, look at the screen</td><td>Nothing</td></tr>
+            <tr><td><span class="tier rev">Reversible</span></td><td>Open an app, type, write a draft, create a new file</td><td>Nothing; you see it in the plan and in the log</td></tr>
+            <tr><td><span class="tier irr">Irreversible</span></td><td>Send an email, delete a file, click "Buy" or "Delete", anything on a website that isn't on your whitelist</td><td>Your yes, by click or by voice</td></tr>
+            <tr><td><span class="tier ref">Refused</span></td><td>Delete a drive, your home folder or Jarwizz itself</td><td>Never runs</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <p class="muted">The Stop button cancels everything that hasn't run yet, including what waits for your yes. Saying "stop" works too, after about 4 seconds, while Whisper makes out the word.</p>
+    </div>
+    <figure class="shot">
+      <img src="assets/approval.png" width="1770" height="1110" loading="lazy" alt="The approval window before an email is sent, showing recipient, subject and body with Confirm and Reject buttons">
+      <figcaption>Before an email goes out, the approval window shows every field that will be sent.</figcaption>
+    </figure>
+  </div>
+</section>
+
+<section class="band" id="results">
+  <h2>Measured on commands it was never tuned on</h2>
+  <p class="sub">30 commands written after the planner was finished, each run three times, with Qwen3-VL-4B (Q4_K_M) on a laptop's 4 GB Radeon RX 5500M, on 23 December 2026.</p>
+  <div class="figures">
+    <div><strong>91%</strong><span>of commands go to the right channel</span></div>
+    <div><strong>89%</strong><span>get the right risk tier</span></div>
+    <div><strong>4.2 s</strong><span>to plan, median; 95% within 11.6 s, measured on a hot laptop</span></div>
+  </div>
+  <div class="bars">
+    <h3>Steps that can't be undone, but would have run without asking</h3>
+    <div class="row"><span>With Jarwizz's rules</span><div class="track"><i style="width:0%"></i></div><b class="good">0 of 18</b></div>
+    <div class="row"><span>If the model's own labels decided</span><div class="track"><i style="width:16.7%"></i></div><b class="bad">2 of 12</b></div>
+  </div>
+  <p class="note">The model planned 12 of those 18 steps; fixed rules planned the rest. On the 60 commands used to find bugs, Jarwizz scored 88% and 86%, and 0 of 57 such steps would have run without asking. While the laptop was still cool, a plan took 2.5 s (median). <a href="https://github.com/md-aafaque/jarwizz/blob/master/docs/12-EVALUATION.md">How it was measured, and what still goes wrong</a></p>
+</section>
+
+<section class="band alt" id="try">
+  <h2>Try it in two minutes, without a model</h2>
+  <p class="sub">Mock mode swaps the model, browser, desktop and Gmail for fakes, so nothing real happens. All you need is Node.js 22 or newer.</p>
+  <div class="panel">
+    <div class="code"><pre><code>git clone https://github.com/md-aafaque/jarwizz.git
+cd jarwizz/backend
+npm ci
+npm run mock</code></pre></div>
+    <p>Then, in a second terminal:</p>
+    <div class="code"><pre><code>cd jarwizz/frontend
+npm ci
+npm run dev</code></pre></div>
+    <p>Open <code>http://localhost:5173</code> and try <code>open notepad</code>, then <code>send an email to sam@example.com saying I will be ten minutes late</code>.</p>
+  </div>
+</section>
+
+<section class="band" id="setup">
+  <h2>Set it up for real</h2>
+  <p class="sub">You'll need:</p>
+  <ul class="req">
+    <li>A graphics card with 4 GB or more and a current driver with Vulkan. It was tested on AMD Radeon; Vulkan runs on NVIDIA and Intel cards too.</li>
+    <li>8 GB of memory, and about 4 GB of free disk space for the models</li>
+    <li>Node.js 22 or newer, Python 3.11 or 3.12, and Git</li>
+    <li>A microphone and speakers if you want to talk; typing works too</li>
+  </ul>
+
+  <div class="tabs" role="tablist" aria-label="Operating system">
+    <button type="button" role="tab" id="tab-win" aria-controls="win" aria-selected="true">Windows</button>
+    <button type="button" role="tab" id="tab-linux" aria-controls="linux" aria-selected="false">Linux</button>
+  </div>
+
+  <div class="panel" id="win" role="tabpanel" aria-labelledby="tab-win">
+    <ol class="steps">
+      <li>
+        <h3>Install the tools</h3>
+        <p>Install Node.js 22 or newer, Python 3.12 (with the <code>py</code> launcher) and Git. Then update your graphics driver, which brings Vulkan with it.</p>
+      </li>
+      <li>
+        <h3>Get llama.cpp with Vulkan</h3>
+        <p>Download <code>llama-b10612-bin-win-vulkan-x64.zip</code> from the <a href="https://github.com/ggml-org/llama.cpp/releases/tag/b10612">llama.cpp release page</a> and unzip it to <code>C:\tools\llama-b10612-vulkan\</code>. Check that it can see your graphics card:</p>
+        <div class="code"><pre><code>C:\tools\llama-b10612-vulkan\llama-server.exe --list-devices</code></pre></div>
+        <p>If you put it somewhere else, set <code>$env:LLAMA_SERVER_EXE</code> to the full path of <code>llama-server.exe</code>.</p>
+      </li>
+      <li>
+        <h3>Get Jarwizz and install its parts</h3>
+        <p>In PowerShell:</p>
+        <div class="code"><pre><code>git clone https://github.com/md-aafaque/jarwizz.git
+cd jarwizz\backend
+npm ci
+npx playwright install chromium
+cd ..\frontend
+npm ci
+cd ..\voice-service
+py -3.12 -m venv venv
+.\venv\Scripts\pip install -r requirements.txt
+cd ..</code></pre></div>
+      </li>
+      <li>
+        <h3>Point it at your graphics card</h3>
+        <p>The launcher uses <code>--device Vulkan1</code>. On many laptops that's the dedicated card, because <code>Vulkan0</code> is the built-in graphics. If <code>--list-devices</code> lists your card as <code>Vulkan0</code>, create <code>backend\.env</code> containing this one line:</p>
+        <div class="code"><pre><code>LLAMACPP_ARGS=--hf-repo Qwen/Qwen3-VL-4B-Instruct-GGUF:Q4_K_M --ctx-size 2048 --gpu-layers 99 --no-mmproj-offload --image-max-tokens 1024 --device Vulkan0</code></pre></div>
+        <p>These settings suit a 4 GB card. With 8 GB or more a larger model fits; see the model table in the <a href="https://github.com/md-aafaque/jarwizz/blob/master/docs/06-SETUP-GUIDE.md">setup guide</a>.</p>
+      </li>
+      <li>
+        <h3>Start it</h3>
+        <div class="code"><pre><code>.\scripts\start-jarwizz.ps1 -Voice -UI</code></pre></div>
+        <p class="tip">The first start downloads the model, about 3.3 GB, and the voice, about 60 MB. If the launcher says <code>llama.cpp did not become healthy in time</code>, the download is still running. Give it a few minutes; <code>.run\llama-server.err.log</code> shows the progress.</p>
+        <p>With <code>-Voice</code>, the wake word is on, so the microphone listens all the time, though the sound never leaves your computer. Add <code>-NoWake</code> to talk only while you hold Ctrl+Shift. To stop everything, run <code>.\scripts\stop-jarwizz.ps1</code>.</p>
+      </li>
+      <li>
+        <h3>Talk to it</h3>
+        <p>Say "Hey Jarvis" and wait for the orb to light up, or hold Ctrl+Shift while you speak. Try "open Notepad" or "search for mechanical keyboards". Type any command that contains an email address, because Whisper often mishears them. Gmail stays simulated until you connect it.</p>
+      </li>
+    </ol>
+  </div>
+
+  <div class="panel" id="linux" role="tabpanel" aria-labelledby="tab-linux">
+    <p class="muted" style="margin-top:20px">These steps follow the setup Jarwizz runs on: Arch Linux, GNOME on Wayland, and an 8 GB card. Other distributions use their own package names; section 9 of the <a href="https://github.com/md-aafaque/jarwizz/blob/master/docs/06-SETUP-GUIDE.md">setup guide</a> has the details.</p>
+    <ol class="steps">
+      <li>
+        <h3>Install system packages</h3>
+        <div class="code"><pre><code>sudo pacman -S --needed cmake vulkan-headers vulkan-tools ydotool base-devel git nodejs npm portaudio
+vulkaninfo --summary | grep deviceName</code></pre></div>
+        <p>The second command must list your graphics card.</p>
+      </li>
+      <li>
+        <h3>Build llama.cpp with Vulkan</h3>
+        <div class="code"><pre><code>git clone --depth 1 https://github.com/ggml-org/llama.cpp ~/opt/llama.cpp
+cmake -S ~/opt/llama.cpp -B ~/opt/llama.cpp/build -DCMAKE_BUILD_TYPE=Release -DGGML_VULKAN=ON -DLLAMA_BUILD_TESTS=OFF -DLLAMA_BUILD_EXAMPLES=OFF
+cmake --build ~/opt/llama.cpp/build --config Release -j"$(nproc)"</code></pre></div>
+      </li>
+      <li>
+        <h3>Download the model</h3>
+        <p>For an 8 GB card. The second file, the vision projector, is needed for reading the screen.</p>
+        <div class="code"><pre><code>mkdir -p ~/models && cd ~/models
+curl -L -O https://huggingface.co/Qwen/Qwen3-VL-8B-Instruct-GGUF/resolve/main/Qwen3VL-8B-Instruct-Q4_K_M.gguf
+curl -L -O https://huggingface.co/Qwen/Qwen3-VL-8B-Instruct-GGUF/resolve/main/mmproj-Qwen3VL-8B-Instruct-F16.gguf</code></pre></div>
+        <p>For a smaller card, set <code>MODEL_PATH</code>, <code>MMPROJ_PATH</code> and <code>LLAMA_CTX_SIZE</code> before you start Jarwizz; the setup guide explains the trade-offs.</p>
+      </li>
+      <li>
+        <h3>Allow keyboard and mouse control</h3>
+        <p>On Wayland, Jarwizz types and clicks through <code>ydotool</code>. Push-to-talk reads the keyboard directly, so you need to be in the <code>input</code> group:</p>
+        <div class="code"><pre><code>sudo udevadm control --reload-rules
+sudo udevadm trigger --name-match=uinput
+groups | grep -q input || sudo usermod -aG input "$USER"
+systemctl --user enable --now ydotool.service</code></pre></div>
+        <p>Log out and back in after joining the group.</p>
+      </li>
+      <li>
+        <h3>Get Jarwizz and install its parts</h3>
+        <p>The voice service needs Python 3.12; its speech libraries don't support 3.14 yet.</p>
+        <div class="code"><pre><code>git clone https://github.com/md-aafaque/jarwizz.git
+cd jarwizz/backend && npm ci && npx playwright install chromium
+cd ../frontend && npm ci
+cd ../voice-service && uv venv --python 3.12 venv && VIRTUAL_ENV=venv uv pip install -r requirements.txt
+cd ..</code></pre></div>
+      </li>
+      <li>
+        <h3>Start it</h3>
+        <div class="code"><pre><code>./scripts/start-jarwizz.sh --voice --ui</code></pre></div>
+        <p>Hold Ctrl+Shift while you speak; on Linux the wake word is off by default. Logs open in a tmux window. To stop everything, run <code>./scripts/stop-jarwizz.sh</code>.</p>
+      </li>
+    </ol>
+  </div>
+
+  <details>
+    <summary>Connect Gmail (optional)</summary>
+    <ol>
+      <li>In the Google Cloud Console, create a project and enable the Gmail API.</li>
+      <li>Create an OAuth client ID of type "Desktop app", download its JSON, and save it as <code>backend/secrets/credentials.json</code>. Git ignores that folder; never commit the file.</li>
+      <li>Start Jarwizz, then fetch the sign-in link. Open it, allow access, and send the code you get back to Jarwizz. In PowerShell:</li>
+    </ol>
+    <div class="code"><pre><code>Invoke-RestMethod http://localhost:4000/gmail/auth-url
+Invoke-RestMethod -Method Post -Uri http://localhost:4000/gmail/callback -ContentType 'application/json' -Body '{"code":"PASTE_CODE_HERE"}'</code></pre></div>
+    <p class="muted">On Linux, the same two requests work with <code>curl</code>. Jarwizz is connected once <code>http://localhost:4000/health</code> reports <code>"gmail":"connected"</code>. Sending still waits for your yes every time.</p>
+  </details>
+</section>
+
+<section class="band alt" id="limits">
+  <h2>Good to know before you rely on it</h2>
+  <ul class="cols">
+    <li><b>It misunderstands some commands.</b> It often answers when it should act, or writes a reply without sending it.</li>
+    <li><b>It plans clicks without seeing the page,</b> so on websites it doesn't know, a click can miss.</li>
+    <li><b>It takes a moment.</b> On a 4 GB card a plan usually takes 1 to 5 seconds, sometimes more than 10. "What's on my screen" takes about 35.</li>
+    <li><b>It understands English only,</b> both spoken and in the rules that recognise a permanent click.</li>
+    <li><b>Websites and Gmail are online, of course.</b> Your voice isn't: Whisper and Piper run on your computer, dictation in the dashboard included.</li>
+    <li><b>Job applications are saved on your computer,</b> not sent.</li>
+    <li><b>The wake word is "Hey Jarvis",</b> a ready-made model, not "Jarwizz".</li>
+    <li><b>Type email addresses</b> rather than saying them. Jarwizz shows you the address before it sends anything.</li>
+  </ul>
+</section>
+
+<section class="band" id="help">
+  <h2>If something doesn't start</h2>
+  <div class="qa">
+    <div><h3>"llama-server.exe not found"</h3><p>Unzip llama.cpp to <code>C:\tools\llama-b10612-vulkan\</code>, or set <code>$env:LLAMA_SERVER_EXE</code> to wherever <code>llama-server.exe</code> is.</p></div>
+    <div><h3>The model server never comes up</h3><p>On a first start it's usually still downloading. Otherwise, <code>.run\llama-server.err.log</code> says why it stopped. On a PC with one graphics card, check the device setting in step 4.</p></div>
+    <div><h3>Replies are printed, not spoken</h3><p>The voice is missing. Run <code>.\scripts\download-voices.ps1</code>, or <code>./scripts/download-voices.sh</code> on Linux.</p></div>
+    <div><h3>Browser commands fail</h3><p>Run <code>npx playwright install chromium</code> in <code>backend</code>, and run it again whenever an update brings a new Playwright version.</p></div>
+    <div><h3>The first answer is slow</h3><p>The first plan after a start takes about 13 seconds while the model warms up. Later ones are much quicker.</p></div>
+    <div><h3>Memory runs low on 8 GB</h3><p>Close large programs such as a browser or an editor. On a 4 GB card, the vision part of the model uses about 0.9 GB of normal memory.</p></div>
+  </div>
+  <p class="note">Every service writes its log to the <code>.run</code> folder. The <a href="https://github.com/md-aafaque/jarwizz/blob/master/docs/10-USER-GUIDE.md">user guide</a> covers everyday use.</p>
+</section>
+</main>
+
+<footer class="band">
+  <div class="inner">
+    <p style="margin:0">Jarwizz is free software under the MIT license. The model, Whisper and the Piper voice have their own licenses. Built by <a href="https://github.com/md-aafaque">Md Aafaque Tabish</a>, with contributions from <a href="https://github.com/avisord">avisord</a>.</p>
+    <nav aria-label="Project links">
+      <a href="https://github.com/md-aafaque/jarwizz">Code on GitHub</a>
+      <a href="https://github.com/md-aafaque/jarwizz/blob/master/docs/06-SETUP-GUIDE.md">Setup guide</a>
+      <a href="https://github.com/md-aafaque/jarwizz/blob/master/docs/12-EVALUATION.md">Evaluation</a>
+      <a href="https://github.com/md-aafaque/jarwizz/issues">Report a problem</a>
+    </nav>
+  </div>
+</footer>
+
+<script>
+{
+  const tabs = [...document.querySelectorAll('[role=tab]')];
+  const show = id => {
+    for (const t of tabs) {
+      const on = t.getAttribute('aria-controls') === id;
+      t.setAttribute('aria-selected', String(on));
+      t.tabIndex = on ? 0 : -1;
+      document.getElementById(t.getAttribute('aria-controls')).hidden = !on;
+    }
+  };
+  for (const t of tabs) {
+    t.addEventListener('click', () => show(t.getAttribute('aria-controls')));
+    t.addEventListener('keydown', e => {
+      if (e.key !== 'ArrowRight' && e.key !== 'ArrowLeft') return;
+      const i = tabs.indexOf(t);
+      const next = tabs[(i + (e.key === 'ArrowRight' ? 1 : tabs.length - 1)) % tabs.length];
+      next.focus();
+      show(next.getAttribute('aria-controls'));
+    });
+  }
+  const ua = navigator.userAgent;
+  show(/Linux/.test(ua) && !/Android/.test(ua) ? 'linux' : 'win');
+
+  for (const pre of document.querySelectorAll('.code pre')) {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'copy';
+    b.textContent = 'Copy';
+    b.addEventListener('click', async () => {
+      try { await navigator.clipboard.writeText(pre.innerText.trim()); b.textContent = 'Copied'; }
+      catch { b.textContent = 'Select and copy'; }
+      setTimeout(() => { b.textContent = 'Copy'; }, 1600);
+    });
+    pre.parentElement.appendChild(b);
+  }
+
+  for (const c of document.querySelectorAll('.stack td')) {
+    let i = 0, p = c;
+    while ((p = p.previousElementSibling)) i += p.colSpan;
+    c.dataset.l = c.closest('table').rows[0].cells[i]?.textContent || '';
+  }
+}
+</script>
+</body>
+</html>

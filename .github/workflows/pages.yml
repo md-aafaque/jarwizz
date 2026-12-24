@@ -1,0 +1,42 @@
+name: Website
+
+# Publishes site/ to GitHub Pages: https://md-aafaque.github.io/jarwizz/
+# The screenshots come from docs/images, so they are copied in here instead of being kept twice in git.
+
+on:
+  push:
+    branches: [master]
+    paths:
+      - "site/**"
+      - "docs/images/**"
+      - ".github/workflows/pages.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v7
+      - name: Add the screenshots from docs/images
+        run: |
+          mkdir -p site/assets
+          cp docs/images/demo.gif docs/images/plan.png docs/images/approval.png docs/images/log.png site/assets/
+      - uses: actions/configure-pages@v6
+      - uses: actions/upload-pages-artifact@v5
+        with:
+          path: site
+      - id: deployment
+        uses: actions/deploy-pages@v5

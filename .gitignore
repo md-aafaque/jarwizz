@@ -23,3 +23,6 @@ backend/uploads/
 frontend/public/jarvis-*.wav
 frontend/public/jarvis-*.mp3
 voice-service/tts/models/
+
+# Website: screenshots are copied in by .github/workflows/pages.yml
+site/assets/
