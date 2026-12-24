@@ -1,0 +1,8 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "framework": null,
+  "installCommand": "",
+  "buildCommand": "mkdir -p site/assets && cp docs/images/demo.gif docs/images/plan.png docs/images/approval.png docs/images/log.png site/assets/",
+  "outputDirectory": "site",
+  "ignoreCommand": "git diff --quiet HEAD^ HEAD -- site docs/images vercel.json"
+}

@@ -3,7 +3,7 @@
 [![CI](https://github.com/md-aafaque/jarwizz/actions/workflows/ci.yml/badge.svg?branch=master)](https://github.com/md-aafaque/jarwizz/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
-**Website and setup guide: https://md-aafaque.github.io/jarwizz/**
+**Website and setup guide: https://jarwizz.vercel.app/**
 
 A voice assistant that runs on your own computer. A local language model plans what you ask for, and Jarwizz does it in the browser, on the desktop or in Gmail.
 The model never decides what is safe. Code does: sending an email, deleting a file or acting on an unknown website always waits for your yes.
