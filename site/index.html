@@ -3,22 +3,22 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Jarwizz: a voice assistant that runs on your computer</title>
-<meta name="description" content="Jarwizz is a free, open-source voice assistant that runs on your own computer. A local language model plans; code decides what needs your approval. Setup guide for Windows and Linux.">
+<title>Jarwizz: the AI assistant that lives on your machine</title>
+<meta name="description" content="Jarwizz is a free, open-source AI assistant that runs on your own computer. Talk to it, and it plans the steps, works your browser, desktop and inbox, and never does anything it can't undo without your yes.">
 <link rel="canonical" href="https://jarwizz.vercel.app/">
 <meta property="og:type" content="website">
-<meta property="og:title" content="Jarwizz: a voice assistant that runs on your computer">
-<meta property="og:description" content="A local language model plans what you ask for. Code decides what needs your yes. Free and open source.">
+<meta property="og:title" content="Jarwizz: your computer just woke up">
+<meta property="og:description" content="An AI assistant that lives on your machine. It listens, plans, acts, and asks before anything it can't undo. Free and open source.">
 <meta property="og:url" content="https://jarwizz.vercel.app/">
 <meta property="og:image" content="https://jarwizz.vercel.app/assets/plan.png">
 <meta name="twitter:card" content="summary_large_image">
-<meta name="theme-color" content="#0a0d0b">
+<meta name="theme-color" content="#070a08">
 <link rel="icon" href="favicon.svg" type="image/svg+xml">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&family=Space+Grotesk:wght@500;600&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500;600&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet">
 <style>
-:root{color-scheme:dark;--void:#0a0d0b;--panel:#121710;--raised:#171d15;--input:#0f1310;--green:#33ffa4;--green-dim:#1f9e68;--muted:#26382e;--amber:#e8b339;--red:#e85b4e;--blue:#4ea8de;--ink:#e8f5ee;--ink2:#8fa89b;--line:#223026;--sans:Inter,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;--head:"Space Grotesk",Inter,system-ui,sans-serif;--mono:"JetBrains Mono",ui-monospace,Consolas,monospace}
+:root{color-scheme:dark;--void:#070a08;--void2:#0a0e0b;--panel:#0f140f;--raised:#151c15;--input:#0c100d;--green:#33ffa4;--green-dim:#1f9e68;--muted:#1c2a21;--alert:#ff7a18;--red:#e85b4e;--blue:#4ea8de;--ink:#e8f5ee;--ink2:#8fa89b;--soft:#cfe3d8;--line:#1f2d24;--sans:Inter,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;--head:"Space Grotesk",Inter,system-ui,sans-serif;--mono:"JetBrains Mono",ui-monospace,Consolas,monospace}
 *{box-sizing:border-box;min-width:0}
 html{scroll-behavior:smooth;scroll-padding-top:72px}
 body{margin:0;background:var(--void);color:var(--ink);font:17px/1.6 var(--sans);overflow-x:clip}
@@ -27,77 +27,129 @@ a{color:var(--green)}
 a:hover{color:#8dffcb}
 :focus-visible{outline:2px solid var(--green);outline-offset:3px;border-radius:4px}
 h1,h2,h3{font-family:var(--head);font-weight:600;line-height:1.1;margin:0 0 .5em}
-h1{font-size:clamp(34px,5.2vw,54px);line-height:1.05;letter-spacing:-.01em}
-h2{font-size:clamp(26px,3.4vw,38px)}
-h3{font-size:20px}
+h2{font-size:clamp(28px,3.6vw,42px);letter-spacing:-.01em}
+h3{font-size:19px}
 p{margin:0 0 1em}
 code,pre{font-family:var(--mono);font-size:14.5px}
 code{background:var(--input);border:1px solid var(--line);border-radius:6px;padding:1px 6px;overflow-wrap:anywhere}
-.band{padding-block:clamp(40px,6vw,88px);padding-left:max(16px,5vw,calc((100% - 1240px)/2),env(safe-area-inset-left,0px));padding-right:max(16px,5vw,calc((100% - 1240px)/2),env(safe-area-inset-right,0px))}
-.alt{background:var(--panel)}
-.sub{color:var(--ink2);max-width:68ch}
+.band{padding-block:clamp(48px,7vw,104px);padding-left:max(16px,5vw,calc((100% - 1240px)/2),env(safe-area-inset-left,0px));padding-right:max(16px,5vw,calc((100% - 1240px)/2),env(safe-area-inset-right,0px))}
+.alt{background:var(--void2)}
+.sub{color:var(--ink2);max-width:68ch;font-size:17.5px}
 .muted{color:var(--ink2)}
+.vh{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
 
 /* top bar */
-.top{position:sticky;top:0;z-index:10;display:flex;align-items:center;gap:20px;padding-block:12px;padding-inline:max(16px,5vw,calc((100% - 1240px)/2));background:rgba(10,13,11,.88);backdrop-filter:blur(8px);border-bottom:1px solid var(--line)}
-.brand{display:flex;align-items:center;gap:10px;font:600 20px var(--head);color:var(--ink);text-decoration:none}
-.dot{width:18px;height:18px;border-radius:50%;background:radial-gradient(circle at 38% 34%,#c8ffe6,var(--green) 45%,#0e5a3a);box-shadow:0 0 14px rgba(51,255,164,.55)}
-.scroll{display:flex;gap:4px;overflow-x:auto;margin-left:auto}
+.top{position:sticky;top:0;z-index:20;display:flex;align-items:center;gap:20px;padding-block:12px;padding-inline:max(16px,5vw,calc((100% - 1240px)/2));background:rgba(7,10,8,.82);backdrop-filter:blur(10px);border-bottom:1px solid var(--line)}
+.brand{display:flex;align-items:center;gap:10px;font:700 20px var(--head);color:var(--ink);text-decoration:none;letter-spacing:.01em}
+.dot{width:18px;height:18px;border-radius:50%;background:radial-gradient(circle at 38% 34%,#d6fff0,var(--green) 45%,#0b5236);box-shadow:0 0 16px rgba(51,255,164,.6)}
+.scroll{display:flex;gap:2px;overflow-x:auto;margin-left:auto}
 .scroll a{flex:none;color:var(--ink2);text-decoration:none;padding:10px 12px;border-radius:8px;font-size:15px}
 .scroll a:hover{color:var(--ink);background:var(--raised)}
 .top .btn{flex:none}
-@media(max-width:760px){.scroll{display:none}.top .btn{margin-left:auto}}
+@media(max-width:820px){.scroll{display:none}.top .btn{margin-left:auto}}
 
 /* buttons */
-.btn{display:inline-flex;align-items:center;justify-content:center;min-height:44px;padding:10px 18px;border-radius:10px;border:1px solid var(--green-dim);color:var(--ink);text-decoration:none;font-weight:600;font-size:16px;background:transparent}
-.btn:hover{border-color:var(--green);color:var(--ink);background:rgba(51,255,164,.06)}
-.btn.primary{background:var(--green);border-color:var(--green);color:#03150c}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:44px;padding:10px 18px;border-radius:10px;border:1px solid var(--green-dim);color:var(--ink);text-decoration:none;font-weight:600;font-size:16px;background:rgba(7,10,8,.4)}
+.btn:hover{border-color:var(--green);color:var(--ink);background:rgba(51,255,164,.07)}
+.btn.primary{background:var(--green);border-color:var(--green);color:#03150c;box-shadow:0 0 28px rgba(51,255,164,.28)}
 .btn.primary:hover{background:#7dffc4;color:#03150c}
-.ctas{display:flex;flex-wrap:wrap;gap:12px;margin:28px 0 24px}
+.ctas{display:flex;flex-wrap:wrap;gap:12px;margin:30px 0 0}
 
 /* hero */
-.hero{display:grid;grid-template-columns:minmax(0,5fr) minmax(0,7fr);gap:clamp(28px,4vw,64px);align-items:center;padding-top:clamp(36px,5vw,72px);overflow:clip}
-.hero>*{margin:0}
-.hero .lede{font-size:clamp(17px,1.6vw,19px);color:#cfe3d8;max-width:52ch}
-.facts{list-style:none;padding:0;margin:0;display:flex;flex-wrap:wrap;gap:8px 20px;color:var(--ink2);font-size:15px}
-.facts li{display:flex;align-items:center;gap:8px}
-.facts li::before{content:"";width:7px;height:7px;border-radius:50%;background:var(--green-dim)}
-.shotwrap{position:relative;margin:0}
-.shotwrap::before{content:"";position:absolute;inset:-14% -10%;background:radial-gradient(closest-side,rgba(51,255,164,.2),rgba(51,255,164,.06) 55%,transparent 72%);z-index:0;animation:breathe 7s ease-in-out infinite;pointer-events:none}
-@keyframes breathe{50%{opacity:.55;transform:scale(.95)}}
-.window{position:relative;z-index:1;border:1px solid #2c3d31;border-radius:14px;overflow:hidden;background:var(--panel);box-shadow:0 24px 60px rgba(0,0,0,.55)}
-.window .bar{display:flex;align-items:center;gap:7px;padding:10px 14px;border-bottom:1px solid var(--line);font:13px var(--mono);color:var(--ink2)}
-.window .bar i{width:10px;height:10px;border-radius:50%;background:#2c3d31}
-.window .bar span{margin-left:8px}
-figcaption{position:relative;z-index:1;color:var(--ink2);font-size:14.5px;margin-top:12px;max-width:70ch}
-@media(max-width:900px){.hero{grid-template-columns:minmax(0,1fr)}}
+.hero{position:relative;overflow:clip;background:
+  radial-gradient(ellipse 60% 70% at 72% 42%,rgba(51,255,164,.09),transparent 70%),
+  linear-gradient(rgba(51,255,164,.045) 1px,transparent 1px) 0 0/44px 44px,
+  linear-gradient(90deg,rgba(51,255,164,.045) 1px,transparent 1px) 0 0/44px 44px,
+  var(--void);
+  border-bottom:1px solid var(--line)}
+.hero::after{content:"";position:absolute;inset:0;background:radial-gradient(ellipse at 50% 50%,transparent 55%,var(--void) 100%);pointer-events:none}
+.hero-in{position:relative;z-index:1;display:grid;grid-template-columns:minmax(0,5fr) minmax(0,6fr);gap:clamp(24px,4vw,56px);align-items:center;padding-top:clamp(40px,6vw,80px)}
+.kicker{display:inline-flex;align-items:center;gap:10px;font:500 14px var(--mono);color:var(--green);border:1px solid rgba(51,255,164,.28);border-radius:999px;padding:6px 14px;background:rgba(51,255,164,.05);margin-bottom:22px}
+.led{width:8px;height:8px;border-radius:50%;background:var(--green);box-shadow:0 0 10px var(--green);flex:none}
+h1{font-size:clamp(42px,6.2vw,76px);line-height:1.0;letter-spacing:-.02em;margin-bottom:22px;font-weight:700}
+h1 span{color:var(--green);text-shadow:0 0 34px rgba(51,255,164,.35)}
+.lede{font-size:clamp(17px,1.6vw,19.5px);color:var(--soft);max-width:54ch}
+@media(max-width:960px){.hero-in{grid-template-columns:minmax(0,1fr)}}
 
-/* three */
-.three{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:clamp(20px,3vw,40px);margin:32px 0 44px}
-#what .shot{max-width:1100px}
-.three h3{display:flex;align-items:center;gap:10px}
-.three h3::before{content:"";width:12px;height:12px;border-radius:50%;flex:none}
-.three .t1 h3::before{background:var(--blue)}.three .t2 h3::before{background:var(--green)}.three .t3 h3::before{background:var(--amber)}
-.three p{color:#cfe3d8;margin:0}
-@media(max-width:820px){.three{grid-template-columns:minmax(0,1fr)}}
-.shot{margin:0}
-.shot img{border:1px solid #2c3d31;border-radius:12px}
+/* the core */
+.stage{position:relative;display:flex;flex-direction:column;align-items:center}
+.core{position:relative;width:min(460px,86vw);aspect-ratio:1;color:var(--green);transition:color .6s ease}
+.core[data-state=approval]{color:var(--alert)}
+.core .glow{position:absolute;inset:-18%;border-radius:50%;background:radial-gradient(closest-side,rgba(51,255,164,.22),rgba(51,255,164,.06) 55%,transparent 72%);transition:opacity .6s}
+.core .glow.warm{background:radial-gradient(closest-side,rgba(255,122,24,.24),rgba(255,122,24,.06) 55%,transparent 72%);opacity:0}
+.core[data-state=approval] .glow.warm{opacity:1}
+.core[data-state=approval] .glow.cool{opacity:0}
+.core svg{position:absolute;inset:0;width:100%;height:100%;overflow:visible}
+.spin{transform-box:view-box;transform-origin:50% 50%;animation:spin var(--t,60s) linear infinite}
+.spin.rev{animation-direction:reverse}
+@keyframes spin{to{transform:rotate(360deg)}}
+.eq rect{transform-box:fill-box;transform-origin:50% 100%;animation:eq .9s ease-in-out infinite alternate;fill:currentColor}
+@keyframes eq{from{transform:scaleY(.18)}to{transform:scaleY(1)}}
+.eq{opacity:.16;transition:opacity .5s}
+.core[data-state=listening] .eq,.core[data-state=speaking] .eq{opacity:.9}
+.core:not([data-state=listening]):not([data-state=speaking]) .eq rect{animation-play-state:paused}
+.orb{position:absolute;inset:0;margin:auto;width:30%;height:30%;border-radius:50%;animation:breathe 5s ease-in-out infinite}
+.orb::before,.orb::after{content:"";position:absolute;inset:0;border-radius:50%;transition:opacity .6s}
+.orb::before{background:radial-gradient(circle at 38% 32%,#eafff5 0,#9dffd2 14%,var(--green) 40%,#0f7a4d 76%,#06301f 100%);box-shadow:0 0 50px rgba(51,255,164,.55),0 0 120px rgba(51,255,164,.25),inset 0 -14px 30px rgba(0,0,0,.35)}
+.orb::after{background:radial-gradient(circle at 38% 32%,#fff3e6 0,#ffc58f 14%,var(--alert) 42%,#8a3a05 78%,#3a1700 100%);box-shadow:0 0 50px rgba(255,122,24,.55),0 0 120px rgba(255,122,24,.25),inset 0 -14px 30px rgba(0,0,0,.35);opacity:0}
+.core[data-state=approval] .orb::after{opacity:1}
+.core[data-state=processing] .orb{animation-duration:1.6s}
+@keyframes breathe{50%{transform:scale(.94)}}
+.paused *{animation-play-state:paused!important}
+.huds{list-style:none;margin:0;padding:0}
+.huds li{position:absolute;z-index:2;font:500 13px/1.35 var(--mono);color:var(--soft);background:rgba(10,14,11,.78);border:1px solid rgba(51,255,164,.22);border-radius:8px;padding:8px 11px;white-space:nowrap}
+.huds b{display:block;color:var(--green);font-weight:600;font-size:12px}
+.huds .a{top:7%;left:-2%}.huds .b{top:7%;right:-2%}.huds .c{top:52%;left:-6%}.huds .d{top:52%;right:-6%}
+@media(max-width:1180px){.huds{position:static;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;width:min(520px,100%);margin-top:14px}.huds li{position:static;white-space:normal}}
+.term{position:relative;z-index:3;width:min(520px,100%);margin-top:-36px;background:rgba(9,13,10,.92);border:1px solid #284033;border-radius:14px;box-shadow:0 20px 60px rgba(0,0,0,.6),0 0 0 1px rgba(51,255,164,.05);overflow:hidden}
+@media(max-width:1180px){.term{margin-top:14px}}
+.term-head{display:flex;align-items:center;gap:9px;padding:9px 14px;border-bottom:1px solid var(--line);font:500 12.5px var(--mono);color:var(--ink2)}
+.term-head .led{width:7px;height:7px}
+.term-head .tag{margin-left:auto;color:#5f786b}
+.term-body{padding:12px 14px 14px;font:13.5px/1.6 var(--mono);min-height:198px}
+.ln{display:flex;gap:10px;align-items:baseline;flex-wrap:wrap}
+.who{color:#5f786b;flex:none;width:5.5em}
+.you{color:var(--ink)}
+.jz{color:var(--green)}
+.step{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px 12px;padding:3px 0 3px 8px;border-left:2px solid var(--muted);margin:3px 0 3px 2px}
+.step code{background:none;border:0;padding:0;color:var(--soft)}
+.step .arg{color:#7f998b}
+.st{font-size:12px;white-space:nowrap}
+.t-rev{color:var(--green)}.t-ro{color:var(--blue)}.t-irr{color:var(--alert)}
+.st.wait{color:var(--alert)}
+.st.ok{color:var(--green)}
+.think{color:#7f998b}
+.caret{display:inline-block;width:7px;height:1.05em;background:var(--green);vertical-align:-2px;margin-left:1px;animation:blink 1s steps(1) infinite}
+@keyframes blink{50%{opacity:0}}
+
+/* capabilities */
+.caps{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:clamp(16px,2vw,24px);margin-top:36px}
+.cap{position:relative;padding:22px 20px 22px;border-radius:16px;background:linear-gradient(180deg,rgba(51,255,164,.06),rgba(51,255,164,.015));border:1px solid #1c2b22}
+.cap svg{width:30px;height:30px;color:var(--green);margin-bottom:14px}
+.cap h3{margin-bottom:8px}
+.cap p{color:var(--soft);font-size:15.5px;margin:0}
+@media(max-width:1080px){.caps{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:560px){.caps{grid-template-columns:minmax(0,1fr)}}
+.livechip{display:inline-flex;align-items:center;gap:8px;font:500 13px var(--mono);color:var(--green);margin-bottom:14px}
 
 /* how */
 .split{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:clamp(28px,4vw,64px);align-items:start}
-@media(max-width:900px){.split{grid-template-columns:minmax(0,1fr)}}
-.flow{list-style:none;padding:0;margin:24px 0 0}
-.flow>li{position:relative;padding:0 0 22px 36px;border-left:2px solid var(--muted);margin-left:9px}
+@media(max-width:960px){.split{grid-template-columns:minmax(0,1fr)}}
+.flow{list-style:none;padding:0;margin:26px 0 0}
+.flow>li{position:relative;padding:0 0 22px 38px;border-left:2px solid var(--muted);margin-left:9px}
 .flow>li:last-child{border-left-color:transparent;padding-bottom:0}
-.flow>li::before{content:"";position:absolute;left:-10px;top:3px;width:18px;height:18px;border-radius:50%;background:var(--void);border:2px solid var(--green-dim)}
-.alt .flow>li::before{background:var(--panel)}
+.flow>li::before{content:"";position:absolute;left:-10px;top:3px;width:18px;height:18px;border-radius:50%;background:var(--void);border:2px solid var(--green);box-shadow:0 0 12px rgba(51,255,164,.35)}
+.alt .flow>li::before{background:var(--void2)}
 .flow b{display:block;font:600 19px/1.3 var(--head);margin-bottom:2px}
-.flow span{color:#cfe3d8}
+.flow span{color:var(--soft)}
 .fork{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin-top:10px}
 .fork div{padding:12px 14px;border-radius:12px;background:var(--raised);border:1px solid var(--line)}
-.fork .ok b{color:var(--green)}.fork .wait b{color:var(--amber)}
+.fork .ok b{color:var(--green)}.fork .wait b{color:var(--alert)}
 .fork span{font-size:15px}
 @media(max-width:480px){.fork{grid-template-columns:minmax(0,1fr)}}
+.shot{margin:0}
+.shot img{border:1px solid #284033;border-radius:12px;box-shadow:0 18px 50px rgba(0,0,0,.5)}
+figcaption{color:var(--ink2);font-size:14.5px;margin-top:12px;max-width:70ch}
 
 /* tiers */
 .tablewrap{overflow-x:auto;margin:24px 0}
@@ -105,25 +157,42 @@ table{border-collapse:collapse;width:100%;font-size:15.5px}
 th{text-align:left;font-weight:600;color:var(--ink2);border-bottom:1px solid var(--line);padding:10px 12px 10px 0}
 td{border-bottom:1px solid var(--line);padding:12px 12px 12px 0;vertical-align:top}
 .tier{display:inline-flex;align-items:center;gap:8px;font-weight:600;white-space:nowrap}
-.tier::before{content:"";width:10px;height:10px;border-radius:50%;background:currentColor}
-.ro{color:var(--blue)}.rev{color:var(--green)}.irr{color:var(--amber)}.ref{color:var(--red)}
+.tier::before{content:"";width:10px;height:10px;border-radius:50%;background:currentColor;box-shadow:0 0 8px currentColor}
+.ro{color:var(--blue)}.rev{color:var(--green)}.irr{color:var(--alert)}.ref{color:var(--red)}
 @media(max-width:600px){table{font-size:14.5px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px;border-bottom:1px solid var(--line)}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:7.5em;text-align:start}.stack td::before{content:attr(data-l);float:inline-start;width:7em;margin-inline-start:-7.5em;color:var(--ink2);white-space:normal}.stack td:empty{display:none}}
 
-/* results */
-.figures{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:24px;margin:32px 0 40px}
+/* proof */
+.figures{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:24px;margin:36px 0 44px}
 .figures div{border-top:2px solid var(--green-dim);padding-top:14px}
-.figures strong{display:block;font:600 clamp(40px,5vw,60px)/1 var(--head);color:var(--green);margin-bottom:8px}
-.figures span{color:#cfe3d8}
-@media(max-width:700px){.figures{grid-template-columns:minmax(0,1fr)}}
-.bars{max-width:820px}
+.figures strong{display:block;font:700 clamp(40px,5vw,62px)/1 var(--head);color:var(--green);margin-bottom:8px;text-shadow:0 0 30px rgba(51,255,164,.25)}
+.figures span{color:var(--soft)}
+@media(max-width:900px){.figures{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:460px){.figures{grid-template-columns:minmax(0,1fr)}}
+.bars{max-width:860px}
 .bars h3{margin-bottom:16px}
-.row{display:grid;grid-template-columns:minmax(0,15em) minmax(0,1fr) auto;gap:14px;align-items:center;margin-bottom:12px}
+.row{display:grid;grid-template-columns:minmax(0,16em) minmax(0,1fr) auto;gap:14px;align-items:center;margin-bottom:12px}
 .track{height:14px;border-radius:7px;background:var(--muted);overflow:hidden}
-.track i{display:block;height:100%;background:var(--amber);border-radius:7px}
+.track i{display:block;height:100%;background:var(--alert);border-radius:7px}
 .row b{font-family:var(--mono);font-size:15px;white-space:nowrap}
-.row .good{color:var(--green)}.row .bad{color:var(--amber)}
+.row .good{color:var(--green)}.row .bad{color:var(--alert)}
 @media(max-width:600px){.row{grid-template-columns:minmax(0,1fr) auto}.row .track{grid-column:1/-1;grid-row:2}}
-.note{color:var(--ink2);font-size:15px;max-width:76ch;margin-top:20px}
+.note{color:var(--ink2);font-size:15px;max-width:78ch;margin-top:20px}
+
+/* see it */
+.pair{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:clamp(20px,3vw,36px);margin-top:32px}
+@media(max-width:900px){.pair{grid-template-columns:minmax(0,1fr)}}
+
+/* roadmap */
+.road{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:clamp(18px,2.4vw,32px);margin-top:36px}
+@media(max-width:960px){.road{grid-template-columns:minmax(0,1fr)}}
+.road>div{border-radius:16px;padding:22px 22px 8px;border:1px solid var(--line);background:var(--panel)}
+.road h3{display:flex;align-items:center;gap:10px;font-size:20px}
+.road .chip{font:600 12px var(--mono);border-radius:999px;padding:3px 10px;border:1px solid currentColor}
+.next .chip{color:var(--blue)}.later .chip{color:var(--ink2)}.never .chip{color:var(--red)}
+.road ul{list-style:none;padding:0;margin:14px 0 0}
+.road li{padding:12px 0;border-top:1px solid var(--line)}
+.road li b{display:block;font-weight:600;margin-bottom:2px}
+.road li span{color:var(--soft);font-size:15.5px}
 
 /* code */
 .code{position:relative;margin:12px 0 16px}
@@ -131,42 +200,46 @@ pre{margin:0;background:var(--input);border:1px solid var(--line);border-radius:
 pre code{background:none;border:0;padding:0;font-size:inherit;overflow-wrap:normal}
 .copy{position:absolute;top:5px;right:6px;min-height:36px;padding:6px 12px;border-radius:8px;border:1px solid var(--line);background:var(--raised);color:var(--ink2);font:500 13px var(--sans);cursor:pointer}
 .copy:hover{color:var(--ink);border-color:var(--green-dim)}
+.panel{max-width:980px}
 
 /* setup */
 .req{list-style:none;padding:0;margin:20px 0 32px;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px 32px;max-width:980px}
-.req li{padding-left:22px;position:relative;color:#cfe3d8}
+.req li{padding-left:22px;position:relative;color:var(--soft)}
 .req li::before{content:"";position:absolute;left:0;top:.62em;width:8px;height:8px;border-radius:2px;background:var(--green-dim)}
 @media(max-width:700px){.req{grid-template-columns:minmax(0,1fr)}}
-.tabs{display:flex;gap:6px;border-bottom:1px solid var(--line);margin-bottom:8px}
+.tabs{display:flex;gap:6px;border-bottom:1px solid var(--line);margin-bottom:8px;max-width:980px}
 .tabs button{min-height:44px;padding:10px 18px;border:0;border-bottom:2px solid transparent;background:none;color:var(--ink2);font:600 16px var(--sans);cursor:pointer;margin-bottom:-1px}
 .tabs button[aria-selected=true]{color:var(--ink);border-bottom-color:var(--green)}
-.panel{max-width:980px}
 .steps{list-style:none;padding:0;margin:24px 0 0;counter-reset:s}
 .steps>li{counter-increment:s;position:relative;padding:0 0 28px 52px}
-.steps>li::before{content:counter(s);position:absolute;left:0;top:0;width:34px;height:34px;border-radius:50%;display:grid;place-items:center;background:var(--muted);color:var(--green);font:600 16px var(--head)}
+.steps>li::before{content:counter(s);position:absolute;left:0;top:0;width:34px;height:34px;border-radius:50%;display:grid;place-items:center;background:var(--muted);color:var(--green);font:600 16px var(--head);box-shadow:0 0 0 1px rgba(51,255,164,.2)}
 .steps h3{padding-top:4px}
-.steps p{color:#cfe3d8}
-.tip{border-left:3px solid var(--amber);background:var(--raised);padding:12px 16px;border-radius:0 10px 10px 0;color:#e9dcc0;margin:12px 0 16px}
+.steps p{color:var(--soft)}
+.tip{border-left:3px solid var(--alert);background:var(--raised);padding:12px 16px;border-radius:0 10px 10px 0;color:#f0dcc6;margin:12px 0 16px}
 details{border:1px solid var(--line);border-radius:12px;padding:4px 18px;margin-top:8px;max-width:980px;background:var(--void)}
 summary{cursor:pointer;min-height:44px;display:flex;align-items:center;font-weight:600}
 details[open]{padding-bottom:16px}
 
 /* lists */
 .cols{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px 40px;padding:0;margin:20px 0 0;list-style:none}
-.cols li{color:#cfe3d8}
+.cols li{color:var(--soft)}
 .cols b{color:var(--ink)}
 @media(max-width:760px){.cols{grid-template-columns:minmax(0,1fr)}}
 .qa{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:20px 40px;margin-top:24px}
 .qa h3{font-size:17px;font-family:var(--sans);margin-bottom:6px}
-.qa p{color:#cfe3d8;margin:0;font-size:16px}
+.qa p{color:var(--soft);margin:0;font-size:16px}
 @media(max-width:760px){.qa{grid-template-columns:minmax(0,1fr)}}
 
+/* closing */
+.closer{text-align:center;background:radial-gradient(ellipse 50% 80% at 50% 100%,rgba(51,255,164,.1),transparent 70%),var(--void)}
+.closer h2{font-size:clamp(30px,4.4vw,52px)}
+.closer .ctas{justify-content:center}
 footer{border-top:1px solid var(--line);color:var(--ink2);font-size:15px}
 footer .inner{display:flex;flex-wrap:wrap;gap:12px 28px;justify-content:space-between;align-items:center}
 footer nav{display:flex;flex-wrap:wrap;gap:8px 20px}
 footer a{color:var(--ink2)}
 footer a:hover{color:var(--green)}
-@media(prefers-reduced-motion:reduce){*{animation:none!important}html{scroll-behavior:auto}}
+@media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}html{scroll-behavior:auto}}
 </style>
 </head>
 <body>
@@ -174,10 +247,11 @@ footer a:hover{color:var(--green)}
 <header class="top">
   <a class="brand" href="#top"><span class="dot" aria-hidden="true"></span>Jarwizz</a>
   <nav class="scroll" aria-label="Sections">
-    <a href="#how">How it works</a>
+    <a href="#abilities">Abilities</a>
+    <a href="#how">How it thinks</a>
     <a href="#safety">Safety</a>
-    <a href="#results">Results</a>
-    <a href="#try">Try it</a>
+    <a href="#proof">Proof</a>
+    <a href="#roadmap">Roadmap</a>
     <a href="#setup">Set it up</a>
   </nav>
   <a class="btn" href="https://github.com/md-aafaque/jarwizz">GitHub</a>
@@ -185,59 +259,121 @@ footer a:hover{color:var(--green)}
 
 <main>
 <section class="band hero" id="top">
-  <div>
-    <h1>A voice assistant that runs on your own computer</h1>
-    <p class="lede">Ask out loud or type. A local language model plans the steps, and Jarwizz carries them out in the browser, on the desktop or in Gmail.</p>
-    <p class="lede">The model never decides what is safe. Code does: sending an email, deleting a file or acting on an unknown website always waits for your yes.</p>
-    <div class="ctas">
-      <a class="btn primary" href="#setup">Set it up</a>
-      <a class="btn" href="#try">Try it without a model</a>
+  <div class="hero-in">
+    <div>
+      <p class="kicker"><span class="led" aria-hidden="true"></span>Local AI assistant · open source</p>
+      <h1>Your computer just <span>woke up.</span></h1>
+      <p class="lede">Jarwizz is an AI assistant that lives on your machine. Say "Hey Jarvis", tell it what you need, and it plans the steps, works your browser, desktop and inbox, and reports back out loud.</p>
+      <p class="lede">Its brain runs on your own graphics card, not in someone else's data centre. And nothing it can't undo happens without your word.</p>
+      <div class="ctas">
+        <a class="btn primary" href="#setup">Set it up</a>
+        <a class="btn" href="#try">Try it without a model</a>
+      </div>
     </div>
-    <ul class="facts">
-      <li>Runs on a 4 GB graphics card</li>
-      <li>Your voice stays on your computer</li>
-      <li>Free and open source, MIT</li>
-    </ul>
+
+    <div class="stage">
+      <div class="core" id="core" data-state="idle" aria-hidden="true">
+        <div class="glow cool"></div><div class="glow warm"></div>
+        <svg viewBox="0 0 440 440" fill="none" stroke="currentColor">
+          <circle cx="220" cy="220" r="214" stroke-opacity=".12"/>
+          <g class="spin" style="--t:140s"><circle cx="220" cy="220" r="204" stroke-width="7" stroke-dasharray="1.6 16.2" stroke-opacity=".55"/></g>
+          <g class="spin rev" style="--t:70s"><circle cx="220" cy="220" r="182" stroke-width="2.5" stroke-dasharray="210 34 70 34 120 60 160 46" stroke-opacity=".7"/></g>
+          <g class="spin" style="--t:26s"><circle cx="220" cy="220" r="160" stroke-width="1" stroke-opacity=".25"/><circle cx="220" cy="220" r="160" stroke-width="4" stroke-dasharray="46 960" stroke-linecap="round"/><circle cx="220" cy="220" r="160" stroke-width="4" stroke-dasharray="0 500 30 500" stroke-linecap="round" stroke-opacity=".8"/></g>
+          <g class="eq" id="eq" stroke="none"></g>
+          <g class="spin rev" style="--t:34s"><circle cx="220" cy="220" r="100" stroke-width="1.5" stroke-dasharray="2 7" stroke-opacity=".6"/></g>
+          <g class="spin" style="--t:18s" stroke="none" fill="currentColor"><circle cx="220" cy="48" r="3.2"/><circle cx="369" cy="306" r="2.2" fill-opacity=".7"/><circle cx="71" cy="306" r="1.8" fill-opacity=".5"/></g>
+          <g class="spin rev" style="--t:44s" stroke="none" fill="currentColor"><circle cx="412" cy="220" r="2.4" fill-opacity=".8"/><circle cx="28" cy="220" r="1.6" fill-opacity=".5"/></g>
+          <g stroke-opacity=".5" stroke-width="1.5"><path d="M220 2v14M220 424v14M2 220h14M424 220h14"/></g>
+        </svg>
+        <div class="orb"></div>
+      </div>
+      <ul class="huds">
+        <li class="a"><b>core</b>Qwen3-VL-4B on your GPU</li>
+        <li class="b"><b>voice</b>Whisper + Piper, on-device</li>
+        <li class="c"><b>guardrails</b>armed</li>
+        <li class="d"><b>cloud</b>not needed</li>
+      </ul>
+      <div class="term" aria-hidden="true">
+        <div class="term-head"><span class="led"></span><span id="tstate">done</span><span class="tag">example run, animated</span></div>
+        <div class="term-body" id="tbody">
+          <div class="ln"><span class="who">you</span><span class="you">Email Sam that I'll be ten minutes late.</span></div>
+          <div class="step"><span><code>gmail_draft</code> <span class="arg">to sam@example.com</span></span><span class="st t-rev">reversible · done</span></div>
+          <div class="step"><span><code>gmail_send</code> <span class="arg">to sam@example.com</span></span><span class="st t-irr">irreversible · done</span></div>
+          <div class="ln"><span class="who">jarwizz</span><span class="jz">Send this email to sam@example.com?</span></div>
+          <div class="ln"><span class="who">you</span><span class="you">Yes, send it.</span></div>
+          <div class="ln"><span class="who">jarwizz</span><span class="jz">Sent.</span></div>
+        </div>
+      </div>
+      <p class="vh">Example: you ask Jarwizz to email Sam. It drafts the email straight away, then stops and asks before sending, and sends only after you say yes.</p>
+    </div>
   </div>
-  <figure class="shotwrap">
-    <div class="window">
-      <div class="bar" aria-hidden="true"><i></i><i></i><i></i><span>Jarwizz dashboard</span></div>
-      <img src="assets/demo.gif" width="1500" height="960" alt="Jarwizz dashboard: opening an app runs straight away; before an email is sent, an approval window shows the address, subject and text and waits for a yes">
-    </div>
-    <figcaption>Opening an app needs no approval. Before it sends an email, Jarwizz shows the address, the subject and the text, and waits. Recorded in mock mode, so nothing real opened or was sent.</figcaption>
-  </figure>
 </section>
 
-<section class="band alt" id="what">
-  <h2>Say it, see the plan, approve what matters</h2>
-  <div class="three">
-    <div class="t1"><h3>Talk or type</h3><p>Hold Ctrl+Shift and speak, or say "Hey Jarvis". Whisper turns your speech into text and Piper reads the answers aloud, both on your computer.</p></div>
-    <div class="t2"><h3>It acts</h3><p>It searches and reads the web, opens apps, types, creates files, looks at your screen, reads and writes email, and drafts job applications.</p></div>
-    <div class="t3"><h3>It asks</h3><p>Every plan shows a risk tier for each step. Before anything that can't be undone, you see exactly what will happen, and nothing runs until you say yes.</p></div>
+<section class="band" id="abilities">
+  <p class="livechip"><span class="led" aria-hidden="true"></span>Live in the current release</p>
+  <h2>Everything it can do today</h2>
+  <p class="sub">All of this is in the code on GitHub right now, running on a laptop with a 4 GB graphics card.</p>
+  <div class="caps">
+    <div class="cap">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg>
+      <h3>Wakes when you call</h3>
+      <p>Say "Hey Jarvis", or hold Ctrl+Shift and talk. Whisper hears you and Piper answers, both on your machine. Say "stop" and it stops.</p>
+    </div>
+    <div class="cap">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><circle cx="12" cy="12" r="4"/><circle cx="12" cy="12" r="8" stroke-dasharray="3 3"/><circle cx="12" cy="12" r="10.5" stroke-opacity=".5"/></svg>
+      <h3>A presence on your screen</h3>
+      <p>A floating orb docks in the corner, rises to the centre while it listens, moves with your voice, and turns orange when it needs your answer. Ctrl+Shift+J opens the full dashboard.</p>
+    </div>
+    <div class="cap">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 9h18M7 6.5h.01M10 6.5h.01"/><path d="M8 15l2.5-2.5L13 15l3-3"/></svg>
+      <h3>Drives your browser</h3>
+      <p>It searches, reads pages, clicks, types and scrolls in a real browser, then tells you what it found.</p>
+    </div>
+    <div class="cap">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/><path d="M8 10h3M8 12.5h6"/></svg>
+      <h3>Works your desktop</h3>
+      <p>It opens apps, types into windows, creates files, and looks at your screen to tell you what's on it.</p>
+    </div>
+    <div class="cap">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3.5 6l8.5 7 8.5-7"/></svg>
+      <h3>Handles your inbox</h3>
+      <p>It reads your Gmail, drafts replies and sends them. Sending always waits for your yes.</p>
+    </div>
+    <div class="cap">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><ellipse cx="12" cy="6" rx="7" ry="2.8"/><path d="M5 6v6c0 1.5 3.1 2.8 7 2.8s7-1.3 7-2.8V6M5 12v6c0 1.5 3.1 2.8 7 2.8s7-1.3 7-2.8v-6"/></svg>
+      <h3>Remembers you</h3>
+      <p>Your name, preferences, profile and past chats live in a local database that stays on your computer.</p>
+    </div>
+    <div class="cap">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="7" width="18" height="13" rx="2"/><path d="M9 7V5a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2M3 12.5h18"/></svg>
+      <h3>Job hunts with you</h3>
+      <p>It reads a job posting and drafts a tailored application from your saved profile, then keeps it on your computer for you to send.</p>
+    </div>
+    <div class="cap">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true"><path d="M12 3l8 3v5c0 5-3.4 8.4-8 10-4.6-1.6-8-5-8-10V6z"/><path d="M8.5 12l2.5 2.5 4.5-5"/></svg>
+      <h3>Asks before it acts</h3>
+      <p>Every step gets a risk tier. Anything that can't be undone waits for your yes, and every step lands in an action log you can scroll back through.</p>
+    </div>
   </div>
-  <figure class="shot">
-    <img src="assets/plan.png" width="1770" height="1110" loading="lazy" alt="The Jarwizz chat: each step of a plan is listed with its risk tier and its result">
-    <figcaption>In the chat, every step of a plan shows its risk tier and what became of it.</figcaption>
-  </figure>
 </section>
 
-<section class="band" id="how">
+<section class="band alt" id="how">
   <div class="split">
     <div>
-      <h2>How a command becomes an action</h2>
-      <p class="sub">Four parts run side by side on your machine: llama.cpp serves the model, a Node.js backend plans and acts, a Python service handles speech, and a React dashboard shows it all.</p>
+      <h2>It shows you the plan before it moves</h2>
+      <p class="sub">Four parts run side by side on your machine: llama.cpp serves the model, a Node.js backend plans and acts, a Python service handles speech, and a React dashboard shows everything.</p>
       <ol class="flow">
-        <li><b>You</b><span>Hold Ctrl+Shift, say "Hey Jarvis", or type in the dashboard.</span></li>
-        <li><b>Speech to text</b><span>faster-whisper writes down what you said, on your computer.</span></li>
-        <li><b>Planner</b><span>Fixed rules plan the simplest commands. The local model, Qwen3-VL-4B on llama.cpp, plans the rest as steps such as <code>browser_open</code> or <code>gmail_send</code>.</span></li>
-        <li><b>Guardrails</b><span>Every step gets a risk tier from rules in code. The model's own label can raise a tier, never lower it.</span>
+        <li><b>You speak</b><span>Hold Ctrl+Shift, say "Hey Jarvis", or type in the dashboard.</span></li>
+        <li><b>It listens</b><span>faster-whisper writes down what you said, on your computer.</span></li>
+        <li><b>It plans</b><span>Fixed rules plan the simplest commands. The local model, Qwen3-VL-4B on llama.cpp, plans the rest as steps such as <code>browser_open</code> or <code>gmail_send</code>.</span></li>
+        <li><b>It checks</b><span>Rules in code give every step a risk tier. The model's own label can raise a tier, never lower it.</span>
           <div class="fork">
-            <div class="ok"><b>Can be undone</b><span>Runs straight away, and you see it in the plan and the log.</span></div>
-            <div class="wait"><b>Can't be undone</b><span>Waits for your yes, given by click or by voice.</span></div>
+            <div class="ok"><b>Can be undone</b><span>Runs straight away. You see it in the plan and the log.</span></div>
+            <div class="wait"><b>Can't be undone</b><span>Waits for your yes, by click or by voice.</span></div>
           </div>
         </li>
-        <li><b>Router</b><span>Each step goes to an API where there is one, such as Gmail, and otherwise to the browser (Playwright) or the desktop.</span></li>
-        <li><b>Answer</b><span>Piper says what happened, and the action log keeps a record of every step.</span></li>
+        <li><b>It acts</b><span>Each step goes to an API where there is one, such as Gmail, and otherwise to the browser (Playwright) or the desktop.</span></li>
+        <li><b>It reports back</b><span>Piper says what happened, and the action log keeps a record of every step.</span></li>
       </ol>
     </div>
     <figure class="shot">
@@ -247,11 +383,11 @@ footer a:hover{color:var(--green)}
   </div>
 </section>
 
-<section class="band alt" id="safety">
+<section class="band" id="safety">
   <div class="split">
     <div>
-      <h2>Code decides what needs your yes</h2>
-      <p class="sub">The rules are plain code in <a href="https://github.com/md-aafaque/jarwizz/blob/master/backend/src/guardrails/classifier.js">classifier.js</a>. They look at what a step does, not at what the model calls it, and they read a button's label just before clicking it. Seventeen ways around the approval that used to work are now tests in <a href="https://github.com/md-aafaque/jarwizz/blob/master/backend/test/bypass.test.js">bypass.test.js</a>.</p>
+      <h2>Built not to go rogue</h2>
+      <p class="sub">The model plans. Code decides what's safe. The rules live in <a href="https://github.com/md-aafaque/jarwizz/blob/master/backend/src/guardrails/classifier.js">classifier.js</a>: they look at what a step does, not at what the model calls it, and they read a button's label just before clicking it. Seventeen ways around the approval that used to work are now tests in <a href="https://github.com/md-aafaque/jarwizz/blob/master/backend/test/bypass.test.js">bypass.test.js</a>.</p>
       <div class="tablewrap">
         <table class="stack">
           <thead><tr><th>Tier</th><th>For example</th><th>What it needs</th></tr></thead>
@@ -272,23 +408,75 @@ footer a:hover{color:var(--green)}
   </div>
 </section>
 
-<section class="band" id="results">
-  <h2>Measured on commands it was never tuned on</h2>
-  <p class="sub">30 commands written after the planner was finished, each run three times, with Qwen3-VL-4B (Q4_K_M) on a laptop's 4 GB Radeon RX 5500M, on 23 December 2026.</p>
+<section class="band alt" id="proof">
+  <h2>Proof, not promises</h2>
+  <p class="sub">Measured on 23 December 2026 with Qwen3-VL-4B (Q4_K_M) on a laptop's 4 GB Radeon RX 5500M. The channel and risk-tier figures come from 30 commands written after the planner was finished, each run three times.</p>
   <div class="figures">
-    <div><strong>91%</strong><span>of commands go to the right channel</span></div>
+    <div><strong>91%</strong><span>of new commands go to the right channel</span></div>
     <div><strong>89%</strong><span>get the right risk tier</span></div>
-    <div><strong>4.2 s</strong><span>to plan, median; 95% within 11.6 s, measured on a hot laptop</span></div>
+    <div><strong>0 of 75</strong><span>test runs of actions that can't be undone went ahead without asking</span></div>
+    <div><strong>210</strong><span>automated tests run on every change, with no model or microphone</span></div>
   </div>
   <div class="bars">
-    <h3>Steps that can't be undone, but would have run without asking</h3>
-    <div class="row"><span>With Jarwizz's rules</span><div class="track"><i style="width:0%"></i></div><b class="good">0 of 18</b></div>
-    <div class="row"><span>If the model's own labels decided</span><div class="track"><i style="width:16.7%"></i></div><b class="bad">2 of 12</b></div>
+    <h3>Why code decides, not the model</h3>
+    <div class="row"><span>With Jarwizz's rules</span><div class="track"><i style="width:0%"></i></div><b class="good">0 of 75</b></div>
+    <div class="row"><span>If the model's own labels had decided</span><div class="track"><i style="width:19.3%"></i></div><b class="bad">11 of 57</b></div>
   </div>
-  <p class="note">The model planned 12 of those 18 steps; fixed rules planned the rest. On the 60 commands used to find bugs, Jarwizz scored 88% and 86%, and 0 of 57 such steps would have run without asking. While the laptop was still cool, a plan took 2.5 s (median). <a href="https://github.com/md-aafaque/jarwizz/blob/master/docs/12-EVALUATION.md">How it was measured, and what still goes wrong</a></p>
+  <p class="note">The model planned 57 of those 75 runs; fixed rules planned the rest. A plan takes 2.5 s (median) on a cool laptop and 4.2 s after a quarter of an hour of constant load. <a href="https://github.com/md-aafaque/jarwizz/blob/master/docs/12-EVALUATION.md">How it was measured, and what still goes wrong</a></p>
 </section>
 
-<section class="band alt" id="try">
+<section class="band" id="see">
+  <h2>See it run</h2>
+  <p class="sub">The dashboard in mock mode, so nothing real opened or was sent.</p>
+  <div class="pair">
+    <figure class="shot">
+      <img src="assets/demo.gif" width="1500" height="960" loading="lazy" alt="Jarwizz dashboard: opening an app runs straight away; before an email is sent, an approval window shows the address, subject and text and waits for a yes">
+      <figcaption>Opening an app needs no approval. Before it sends an email, it shows the address, subject and text, and waits.</figcaption>
+    </figure>
+    <figure class="shot">
+      <img src="assets/plan.png" width="1770" height="1110" loading="lazy" alt="The Jarwizz chat: each step of a plan is listed with its risk tier and its result">
+      <figcaption>Every step of a plan shows its risk tier and what became of it.</figcaption>
+    </figure>
+  </div>
+</section>
+
+<section class="band alt" id="roadmap">
+  <h2>Coming online</h2>
+  <p class="sub">What comes next, straight from the project's own plans. None of this is in the current release yet.</p>
+  <div class="road">
+    <div class="next">
+      <h3>Next <span class="chip">in the plans</span></h3>
+      <ul>
+        <li><b>A countdown on every approval</b><span>A 60-second ring around the approval card. If you don't answer, the answer is no.</span></li>
+        <li><b>Cinematic mode</b><span>A boot sequence, interface sounds and an approval chime, with one switch to turn it all off.</span></li>
+        <li><b>Answers to its own name</b><span>A custom "Jarwizz" wake word, trained on your computer.</span></li>
+        <li><b>Your calendar</b><span>Read and plan your day through the calendar's own API, the same way it handles Gmail.</span></li>
+        <li><b>A bigger brain on demand</b><span>An optional cloud model for the hardest tasks, off unless you add a key.</span></li>
+      </ul>
+    </div>
+    <div class="later">
+      <h3>Later <span class="chip">being explored</span></h3>
+      <ul>
+        <li><b>Routines and briefings</b><span>Work on a schedule or a trigger, such as "every morning, summarise my unread email".</span></li>
+        <li><b>From your phone</b><span>Start and check tasks from your phone, while the work stays on your computer.</span></li>
+        <li><b>Your home</b><span>Lights and thermostats through home-automation APIs.</span></li>
+        <li><b>Skills</b><span>New abilities that plug in without touching the core.</span></li>
+        <li><b>Fixes its own mistakes</b><span>Notices when a click didn't land and plans again instead of failing.</span></li>
+        <li><b>Learns your habits</b><span>A small local model tuned on how you phrase things.</span></li>
+      </ul>
+    </div>
+    <div class="never">
+      <h3>Never <span class="chip">by design</span></h3>
+      <ul>
+        <li><b>Act on what it can't undo without your yes</b><span>No setting turns the approval off.</span></li>
+        <li><b>Get past a CAPTCHA for you</b><span>It stops and hands the screen back to you.</span></li>
+        <li><b>Touch your money</b><span>No payments or financial actions of any kind.</span></li>
+      </ul>
+    </div>
+  </div>
+</section>
+
+<section class="band" id="try">
   <h2>Try it in two minutes, without a model</h2>
   <p class="sub">Mock mode swaps the model, browser, desktop and Gmail for fakes, so nothing real happens. All you need is Node.js 22 or newer.</p>
   <div class="panel">
@@ -304,7 +492,7 @@ npm run dev</code></pre></div>
   </div>
 </section>
 
-<section class="band" id="setup">
+<section class="band alt" id="setup">
   <h2>Set it up for real</h2>
   <p class="sub">You'll need:</p>
   <ul class="req">
@@ -358,8 +546,8 @@ cd ..</code></pre></div>
         <p>With <code>-Voice</code>, the wake word is on, so the microphone listens all the time, though the sound never leaves your computer. Add <code>-NoWake</code> to talk only while you hold Ctrl+Shift. To stop everything, run <code>.\scripts\stop-jarwizz.ps1</code>.</p>
       </li>
       <li>
-        <h3>Talk to it</h3>
-        <p>Say "Hey Jarvis" and wait for the orb to light up, or hold Ctrl+Shift while you speak. Try "open Notepad" or "search for mechanical keyboards". Type any command that contains an email address, because Whisper often mishears them. Gmail stays simulated until you connect it.</p>
+        <h3>Wake it up</h3>
+        <p>Say "Hey Jarvis" and watch the orb rise, or hold Ctrl+Shift while you speak. Try "open Notepad" or "search for mechanical keyboards". Type any command that contains an email address, because Whisper often mishears them. Gmail stays simulated until you connect it.</p>
       </li>
     </ol>
   </div>
@@ -426,7 +614,7 @@ Invoke-RestMethod -Method Post -Uri http://localhost:4000/gmail/callback -Conten
   </details>
 </section>
 
-<section class="band alt" id="limits">
+<section class="band" id="limits">
   <h2>Good to know before you rely on it</h2>
   <ul class="cols">
     <li><b>It misunderstands some commands.</b> It often answers when it should act, or writes a reply without sending it.</li>
@@ -435,12 +623,12 @@ Invoke-RestMethod -Method Post -Uri http://localhost:4000/gmail/callback -Conten
     <li><b>It understands English only,</b> both spoken and in the rules that recognise a permanent click.</li>
     <li><b>Websites and Gmail are online, of course.</b> Your voice isn't: Whisper and Piper run on your computer, dictation in the dashboard included.</li>
     <li><b>Job applications are saved on your computer,</b> not sent.</li>
-    <li><b>The wake word is "Hey Jarvis",</b> a ready-made model, not "Jarwizz".</li>
+    <li><b>The wake word is "Hey Jarvis",</b> a ready-made model, not "Jarwizz" yet.</li>
     <li><b>Type email addresses</b> rather than saying them. Jarwizz shows you the address before it sends anything.</li>
   </ul>
 </section>
 
-<section class="band" id="help">
+<section class="band alt" id="help">
   <h2>If something doesn't start</h2>
   <div class="qa">
     <div><h3>"llama-server.exe not found"</h3><p>Unzip llama.cpp to <code>C:\tools\llama-b10612-vulkan\</code>, or set <code>$env:LLAMA_SERVER_EXE</code> to wherever <code>llama-server.exe</code> is.</p></div>
@@ -451,6 +639,15 @@ Invoke-RestMethod -Method Post -Uri http://localhost:4000/gmail/callback -Conten
     <div><h3>Memory runs low on 8 GB</h3><p>Close large programs such as a browser or an editor. On a 4 GB card, the vision part of the model uses about 0.9 GB of normal memory.</p></div>
   </div>
   <p class="note">Every service writes its log to the <code>.run</code> folder. The <a href="https://github.com/md-aafaque/jarwizz/blob/master/docs/10-USER-GUIDE.md">user guide</a> covers everyday use.</p>
+</section>
+
+<section class="band closer">
+  <h2>Wake yours up.</h2>
+  <p class="sub" style="margin-inline:auto">Free, open source, and running on hardware you already own.</p>
+  <div class="ctas">
+    <a class="btn primary" href="#setup">Set it up</a>
+    <a class="btn" href="https://github.com/md-aafaque/jarwizz">Read the code</a>
+  </div>
 </section>
 </main>
 
@@ -468,6 +665,7 @@ Invoke-RestMethod -Method Post -Uri http://localhost:4000/gmail/callback -Conten
 
 <script>
 {
+  /* OS tabs */
   const tabs = [...document.querySelectorAll('[role=tab]')];
   const show = id => {
     for (const t of tabs) {
@@ -490,6 +688,7 @@ Invoke-RestMethod -Method Post -Uri http://localhost:4000/gmail/callback -Conten
   const ua = navigator.userAgent;
   show(/Linux/.test(ua) && !/Android/.test(ua) ? 'linux' : 'win');
 
+  /* copy buttons */
   for (const pre of document.querySelectorAll('.code pre')) {
     const b = document.createElement('button');
     b.type = 'button';
@@ -503,10 +702,99 @@ Invoke-RestMethod -Method Post -Uri http://localhost:4000/gmail/callback -Conten
     pre.parentElement.appendChild(b);
   }
 
+  /* stacked table labels on phones */
   for (const c of document.querySelectorAll('.stack td')) {
     let i = 0, p = c;
     while ((p = p.previousElementSibling)) i += p.colSpan;
     c.dataset.l = c.closest('table').rows[0].cells[i]?.textContent || '';
+  }
+
+  /* the core: voice equaliser ring */
+  const NS = 'http://www.w3.org/2000/svg';
+  const eq = document.getElementById('eq');
+  const BARS = 56;
+  for (let i = 0; i < BARS; i++) {
+    const g = document.createElementNS(NS, 'g');
+    g.setAttribute('transform', `rotate(${(360 / BARS) * i} 220 220)`);
+    const r = document.createElementNS(NS, 'rect');
+    r.setAttribute('x', '218.5'); r.setAttribute('y', '82'); r.setAttribute('width', '3'); r.setAttribute('height', '30'); r.setAttribute('rx', '1.5');
+    r.style.animationDelay = `${-((i * 37) % 90) / 100}s`;
+    r.style.animationDuration = `${0.6 + ((i * 53) % 50) / 100}s`;
+    g.appendChild(r);
+    eq.appendChild(g);
+  }
+
+  /* the core: example run, played on a loop */
+  const core = document.getElementById('core');
+  const body = document.getElementById('tbody');
+  const label = document.getElementById('tstate');
+  const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  let visible = true;
+  new IntersectionObserver(([e]) => { visible = e.isIntersecting; core.classList.toggle('paused', !visible); }).observe(core);
+  const sleep = ms => new Promise(r => setTimeout(r, ms));
+  const wait = async ms => { await sleep(ms); while (!visible) await sleep(300); };
+  const state = (s, text) => { core.dataset.state = s; label.textContent = text; };
+  const el = (tag, cls, text) => { const n = document.createElement(tag); if (cls) n.className = cls; if (text != null) n.textContent = text; return n; };
+  const line = (who, cls) => { const d = el('div', 'ln'); d.append(el('span', 'who', who)); const t = el('span', cls); d.append(t); body.append(d); return t; };
+  const type = async (span, text) => {
+    const caret = el('span', 'caret');
+    span.after(caret);
+    for (const ch of text) { span.textContent += ch; await wait(32); }
+    caret.remove();
+  };
+  const TIER = { rev: ['reversible', 't-rev'], ro: ['read-only', 't-ro'], irr: ['irreversible', 't-irr'] };
+  const scenes = [
+    { say: 'Hey Jarvis, open Notepad.', steps: [['app_open', 'Notepad', 'rev']], reply: 'Notepad is open.' },
+    { say: 'Search for mechanical keyboards.', steps: [['browser_open', 'google.com', 'rev'], ['browser_type', 'mechanical keyboards', 'rev'], ['browser_read', 'the results page', 'ro']], reply: 'I found a few. The top result is a buying guide.' },
+    { say: "Email Sam that I'll be ten minutes late.", steps: [['gmail_draft', 'to sam@example.com', 'rev'], ['gmail_send', 'to sam@example.com', 'irr']], ask: 'Send this email to sam@example.com?', yes: 'Yes, send it.', reply: 'Sent.' }
+  ];
+  const play = async s => {
+    body.textContent = '';
+    state('listening', 'listening');
+    await type(line('you', 'you'), s.say);
+    state('processing', 'planning');
+    const think = line('jarwizz', 'think');
+    think.textContent = 'planning…';
+    await wait(1100);
+    think.parentElement.remove();
+    const rows = [];
+    for (const [name, arg, tier] of s.steps) {
+      const row = el('div', 'step');
+      const left = el('span');
+      left.append(el('code', null, name), ' ', el('span', 'arg', arg));
+      const st = el('span', `st ${TIER[tier][1]}`, `${TIER[tier][0]} · queued`);
+      row.append(left, st);
+      body.append(row);
+      rows.push([st, tier]);
+      await wait(420);
+    }
+    for (const [st, tier] of rows) {
+      if (tier === 'irr') {
+        st.textContent = 'irreversible · waiting for your yes';
+        st.classList.add('wait');
+        state('approval', 'waiting for your yes');
+        await wait(500);
+        await type(line('jarwizz', 'jz'), s.ask);
+        await wait(900);
+        state('listening', 'listening');
+        await type(line('you', 'you'), s.yes);
+        await wait(500);
+        st.classList.remove('wait');
+      }
+      st.textContent = `${TIER[tier][0]} · done`;
+      await wait(450);
+    }
+    state('speaking', 'speaking');
+    await type(line('jarwizz', 'jz'), s.reply);
+    await wait(2200);
+    state('idle', 'done');
+    await wait(1200);
+  };
+  if (!reduce) {
+    (async () => {
+      await wait(700);
+      for (let i = 0; ; i = (i + 1) % scenes.length) await play(scenes[i]);
+    })();
   }
 }
 </script>
